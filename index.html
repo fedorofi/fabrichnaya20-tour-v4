@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172b25"><meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Виртуальный показ помещения на Фабричной, 20 в Шадринске: 316,6 м², два уровня, отдельный вход.">
+<title>Фабричная, 20 | Виртуальный показ</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23172b25'/%3E%3Cpath d='M9 22V10h14v12m-7-12v12m-7-6h14' stroke='%23e4cfa7' stroke-width='1.5' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./tour.css?v=4.7"><link rel="stylesheet" href="./mobile-editor.css?v=4.7"><script type="module" src="./tour.js?v=4.7"></script>
+</head><body data-tour-mode="plan">
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="mark" viewBox="0 0 24 24"><path d="M4 20V4h16v16h-5V10H4m8-6v6"/></symbol>
+<symbol id="sound" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13M9 17c0 1.7-1.6 3-3.5 3S2 19.7 2 18s1.6-3 3.5-3S9 15.3 9 17Zm11-2c0 1.7-1.6 3-3.5 3S13 17.7 13 16s1.6-3 3.5-3 3.5.3 3.5 2Z"/></symbol>
+<symbol id="steer" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2.5 12s3.7-5.5 9.5-5.5 9.5 5.5 9.5 5.5-3.7 5.5-9.5 5.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.1"/></symbol>
+<symbol id="reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2.2 5.5M4 4v8h8"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</defs></svg>
+<div class="shell">
+<header class="top">
+<a class="identity" href="./" aria-label="Фабричная, 20, главная"><svg aria-hidden="true"><use href="#mark"/></svg><span>Фабричная, 20<small>Шадринск</small></span></a>
+<nav class="switch" aria-label="Режим просмотра"><button id="walkBtn" aria-pressed="false" type="button">Прогулка 3D</button><button id="planBtn" aria-pressed="true" type="button">План</button></nav>
+<button id="soundBtn" class="tone" type="button" aria-label="Включить фоновую музыку" aria-pressed="false" title="Фоновая музыка" hidden><svg aria-hidden="true"><use href="#sound"/></svg><span>Музыка</span></button>
+</header>
+<main class="main">
+<section class="property" aria-labelledby="headline">
+<div class="editorial">
+<p class="type">Нежилое помещение в продаже</p>
+<h1 id="headline">Два уровня.<br>Отдельный вход.</h1>
+<p class="lede">Оцените планировку: как связаны этажи, где больше света и что может дать новая отделка.</p>
+<div class="stat"><strong>316,6</strong><span>м²</span></div>
+<p class="address">Курганская область, Шадринск<br>ул. Фабричная, 20</p>
+<div class="action"><a id="visitBtn" class="visit" href="tel:+79129789211">Позвонить по объекту</a><p class="contact-number">+7 (912) 978-92-11</p></div>
+</div>
+<p class="caption"><b>О туре</b><span>3D-тур для ознакомления с планировкой. План схематичный.</span></p>
+</section>
+<section class="stage" aria-label="Виртуальная прогулка и план">
+<div class="layout-switch"><button type="button" id="editBtn">Изменить планировку</button><button type="button" id="layoutBtn" hidden>Исходная планировка</button></div>
+<div class="scene" id="scene">
+<canvas id="walk" hidden tabindex="0" aria-label="3D-прогулка. Стрелки или WASD для движения, перетаскивание для обзора"></canvas>
+<svg id="map" aria-label="Интерактивная схема этажа" xmlns="http://www.w3.org/2000/svg"></svg>
+<p id="loading" class="state" role="status" hidden></p>
+<noscript><p class="state">Для интерактивного показа включите JavaScript.</p></noscript>
+<div class="stage-top">
+<div id="floors" class="floors" aria-label="Выбрать этаж"><button type="button" data-floor="1" aria-pressed="true">1 этаж</button><button type="button" data-floor="2" aria-pressed="false">2 этаж</button></div>
+<span id="concept" class="concept">Схема этажа</span>
+</div>
+<button id="resetBtn" class="reset" hidden type="button" title="К началу этажа" aria-label="К началу этажа"><svg aria-hidden="true"><use href="#reset"/></svg></button>
+<div id="movement" class="movement" hidden role="group" aria-label="Управление прогулкой">
+<div class="stick-group"><div id="moveStick" class="stick" role="group" aria-label="Перемещение"><span class="stick-knob"><svg aria-hidden="true"><use href="#steer"/></svg></span></div><span class="stick-label" aria-hidden="true">Движение</span></div>
+<div class="stick-group"><div id="lookStick" class="stick" role="group" aria-label="Управление взглядом"><span class="stick-knob"><svg aria-hidden="true"><use href="#eye"/></svg></span></div><span class="stick-label" aria-hidden="true">Взгляд</span></div>
+</div>
+</div>
+<div class="stage-foot"><span id="placeLabel">1 этаж · План</span><span id="hint" class="hint">Выберите помещение на плане или откройте 3D-прогулку</span><a id="quickVisit" class="quick-visit" href="tel:+79129789211" aria-label="Позвонить по объекту">Позвонить</a><span class="mobile-fact">316,6 м² · Отдельный вход</span><small class="mobile-caption">3D-тур для ознакомления с планировкой. План схематичный.</small></div>
+<section id="editorPanel" class="layout-editor" aria-label="Редактор планировки" hidden>
+  <div class="edit-header">
+    <strong>Мой вариант</strong>
+    <div class="edit-actions">
+      <button type="button" id="editUndo">Отменить</button>
+      <button type="button" id="editRedo">Повторить</button>
+      <button type="button" id="editView">Смотреть в 3D</button>
+    </div>
+  </div>
+  <div class="edit-actions edit-tools" aria-label="Инструменты">
+    <button type="button" data-edit-tool="pick" aria-pressed="true">Выбрать стену</button>
+    <button type="button" data-edit-tool="draw" aria-pressed="false">+ Стена</button>
+    <label class="sr-only" for="editWall">Выбрать стену по списку</label>
+    <select id="editWall"></select>
+  </div>
+  <p id="editStatus" role="status">Выберите стену на плане.</p>
+  <div id="wallFields" hidden>
+    <div class="edit-fields">
+      <label>Длина, м<input id="wallLength" type="number" step=".01" min=".2"></label>
+      <label>Толщина, м<input id="wallT" type="number" step=".01" min=".03" max="1.3"></label>
+      <button type="button" id="applyWall">Применить к стене</button>
+      <button type="button" id="removeWall" class="edit-delete">Убрать стену</button>
+    </div>
+    <details class="edit-details">
+      <summary>Точные координаты концов стены</summary>
+      <div class="edit-fields">
+        <label>Начало X, м<input id="wallAX" type="number" step=".001"></label>
+        <label>Начало Y, м<input id="wallAZ" type="number" step=".001"></label>
+        <label>Конец X, м<input id="wallBX" type="number" step=".001"></label>
+        <label>Конец Y, м<input id="wallBZ" type="number" step=".001"></label>
+      </div>
+    </details>
+    <details class="edit-details">
+      <summary>Двери, окна и проёмы</summary>
+      <div class="edit-fields">
+        <label>Элемент<select id="editOpening"></select></label>
+        <label>Тип<select id="openType"><option value="door">Дверь</option><option value="window">Окно</option><option value="opening">Проём</option></select></label>
+        <label>От начала стены, м<input id="openOffset" type="number" step=".01" min="0"></label>
+        <label>Ширина, м<input id="openW" type="number" step=".01" min=".1"></label>
+        <label>Высота, м<input id="openH" type="number" step=".01" min=".1"></label>
+        <label>От пола (окно), м<input id="openBottom" type="number" step=".01" min="0"></label>
+        <button type="button" id="applyOpening">Сохранить элемент</button>
+        <button type="button" id="removeOpening" class="edit-delete">Убрать элемент</button>
+      </div>
+    </details>
+  </div>
+  <div class="edit-footer">
+    <small>Эскиз для примерки. Не подтверждает возможность демонтажа. Правки только в этом браузере.</small>
+    <button type="button" id="editReset">Сбросить этаж</button>
+  </div>
+</section>
+</section>
+</main>
+</div>
+
+</body></html>

@@ -1,0 +1,90 @@
+/* Visitor editing tools. No control is duplicated in the accessibility tree. */
+#editorPanel .edit-mobile {display: none}
+#editorPanel.edit-compact {
+  min-width: 0;
+  min-height: 0;
+  max-height: 58dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  background: #f7f6ef;
+  border: 0;
+  border-top: 1px solid #cdd4ca;
+  font-variant-numeric: tabular-nums;
+}
+#editorPanel.edit-compact > :not(.edit-mobile) {display: none}
+#editorPanel.edit-compact .edit-mobile {display: block;max-width: 590px;margin-inline: auto}
+.edit-mobile [data-slot] {display: contents}
+.edit-mobile #editStatus {
+  margin: 0 0 7px;
+  font-size: .875rem;
+  line-height: 1.3;
+  color: #355746;
+  text-wrap: pretty;
+}
+.edit-mobile .ed-head {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 3px}
+.edit-mobile .ed-head strong {font-weight:600;line-height:1.2;font-size:1.05rem}
+.edit-mobile .ed-head + [data-slot] #editStatus {color:#89371e}
+.edit-mobile .ed-head[hidden] + [data-slot] #editStatus {color:#355746}
+.edit-mobile .ed-tools,
+.edit-mobile .ed-selected,
+.edit-mobile .ed-grid {display:grid;align-items: end;gap:7px;min-width:0}
+.edit-mobile .ed-tools {grid-template-columns: minmax(0,1fr) repeat(3,44px)}
+.edit-mobile .ed-selected {grid-template-columns: 1fr 1.4fr .93fr;margin-top:7px}
+.edit-mobile .ed-grid {grid-template-columns: repeat(2,minmax(0,1fr))}
+.edit-mobile .ed-grid [data-slot="removeOpening"] button {grid-column:1}
+.edit-mobile [data-sheet="more"] label,
+.edit-mobile [data-sheet="more"] small {grid-column:1/-1}
+.edit-mobile [data-sheet="more"] small {font-size:.82rem;color:#436052;line-height:1.3}
+.edit-mobile .ed-grid label {display:grid;gap:3px;min-width:0;font-size:.86rem;line-height:1.2}
+#editorPanel.edit-compact :is(button,input,select) {
+  min-width:0;
+  width:100%;
+  min-height:44px;
+  padding:5px 6px;
+  font: inherit;
+  font-size: .94rem;
+  color: #193d30;
+  border:1px solid #aebfb4;
+  border-radius: 7px;
+  background:#fffef9;
+  line-height:1.15;
+  touch-action:manipulation;
+}
+#editorPanel.edit-compact :is(input,select) {font-size:1rem;padding-inline:9px}
+#editorPanel.edit-compact :is(button,input,select):focus-visible {outline:2px solid #9c5e22;outline-offset:1px}
+#editorPanel.edit-compact button {font-weight:550;display:flex;align-items:center;justify-content:center}
+#editorPanel.edit-compact button:disabled {opacity:.48;cursor:default}
+#editorPanel.edit-compact button:active:not(:disabled) {background:#dce7dc;color:#133b2d}
+#editorPanel.edit-compact :is(#applyWall,#applyOpening,[data-edit-tool="draw"]) {background:#20493b;border-color:#20493b;color:#fffef8}
+#editorPanel.edit-compact [data-edit-tool="draw"][aria-pressed="true"] {background:#f5e5ce;border-color:#c69156;color:#5a3616}
+#editorPanel.edit-compact :is(#editUndo,#editRedo,[data-page="more"]) {background:#e5ebe3;border-color:transparent}
+#editorPanel.edit-compact .ed-head button {width:44px;background:transparent;border-color:transparent}
+#editorPanel.edit-compact .edit-delete {color:#8f3823;border-color:#c49b86}
+.edit-mobile svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+.edit-mobile #editRedo svg {transform:scaleX(-1)}
+#map.editing {user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+@media (max-width:355px) {
+  #editorPanel.edit-compact button {font-size:.865rem;padding-inline:4px}
+  .edit-mobile .ed-tools,.edit-mobile .ed-selected,.edit-mobile .ed-grid {gap:5px}
+  #editorPanel.edit-compact {padding-inline:8px}
+}
+@media (max-height:500px) and (orientation:landscape) and (min-width:560px) and (pointer:coarse) {
+  #editorPanel.edit-compact {
+    max-height:100%;
+    padding:6px max(10px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) 10px;
+    border:0;border-left:1px solid #cdd4ca;
+    align-content:center;
+  }
+  #editorPanel.edit-compact button {font-size:.88rem}
+  .edit-mobile .ed-grid {gap:5px}
+  .edit-mobile .ed-grid label {font-size:.82rem;gap:1px}
+  .edit-mobile .ed-head {margin-top:-3px}
+}
+@media (max-height:390px) and (orientation:landscape) {
+  .edit-mobile [data-sheet="holes"] {grid-template-columns:repeat(6,minmax(0,1fr))}
+  .edit-mobile [data-sheet="holes"] label {grid-column:span 2}
+  .edit-mobile [data-sheet="holes"] button {grid-column:span 3}
+  .edit-mobile [data-slot="removeOpening"] button#removeOpening {grid-column:1/4}
+  #editorPanel.edit-compact :is(input,select) {padding-inline:3px}
+}
