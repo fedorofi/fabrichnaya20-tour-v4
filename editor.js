@@ -1,5 +1,7 @@
 const KEY='f20-v4-visitor-layout-v1', NS='http://www.w3.org/2000/svg';
-const clone=structuredClone, length=w=>Math.hypot(w.b[0]-w.a[0],w.b[1]-w.a[1]);
+// Wall data are plain JSON; older WebViews need not support structuredClone.
+const clone=value=>typeof structuredClone==='function'?structuredClone(value):JSON.parse(JSON.stringify(value));
+const length=w=>Math.hypot(w.b[0]-w.a[0],w.b[1]-w.a[1]);
 const round=n=>+n.toFixed(3);
 const valid=(n,min,max)=>typeof n==='number'&&Number.isFinite(n)&&n>=min-1e-8&&n<=max+1e-8;
 const types={opening:'Проём',door:'Дверь',window:'Окно'};
@@ -17,257 +19,299 @@ function verify(walls, floor){
   ids.add(w.id);
   let stop=-.001;
   for(const o of [...w.openings].sort((a,b)=>(a?.offset??0)-(b?.offset??0))){
-   if(!o||!Object.hasOwn(types,o.type)||typeof o.id!=='string'||!/^[-\w]{1,70}$/.test(o.id)||ids.has(o.id)||!valid(o.offset,Math.max(0,stop),length(w))||!valid(o.width,.1,length(w)-o.offset+.004)||!valid(o.bottom,0,floor.height)||!valid(o.height,.1,floor.height-o.bottom+.004))return false;
+   if(!o||!Object.prototype.hasOwnProperty.call(types,o.type)||typeof o.id!=='string'||!/^[-\w]{1,70}$/.test(o.id)||ids.has(o.id)||!valid(o.offset,Math.max(0,stop),length(w))||!valid(o.width,.1,length(w)-o.offset+.004)||!valid(o.bottom,0,floor.height)||!valid(o.height,.1,floor.height-o.bottom+.004))return false;
    ids.add(o.id);stop=o.offset+o.width-.003;
   }
  }
  return true;
 }
+// Only collinear spans count: a shared endpoint, a crossing or a T is valid.
+// A small alignment tolerance covers the millimetre offsets in the source plan.
+function overlap(a,b){
+ const dx=a.b[0]-a.a[0],dz=a.b[1]-a.a[1],run=length(a);
+ if(run<.2-1e-8)return 0;
+ const lineDist=p=>Math.abs((p[0]-a.a[0])*dz-(p[1]-a.a[1])*dx)/run;
+ if(lineDist(b.a)>.011||lineDist(b.b)>.011)return 0;
+ const project=p=>((p[0]-a.a[0])*dx+(p[1]-a.a[1])*dz)/run;
+ const l=project(b.a),r=project(b.b);
+ return Math.max(0,Math.min(run,Math.max(l,r))-Math.max(0,Math.min(l,r)));
+}
+function newOverlap(walls,before){
+ const previous=new Map(before.map(w=>[w.id,w]));
+ for(const w of walls){
+  const was=previous.get(w.id);
+  if(was&&dist(w.a,was.a)<1e-8&&dist(w.b,was.b)<1e-8)continue;
+  for(const other of walls){
+   if(other===w)continue;
+   const shared=overlap(w,other);
+   if(shared>.002&&(!was||shared>overlap(was,other)+.0001))return true;
+  }
+ }
+ return false;
+}
+function readEdits(raw,floors){
+ if(!raw)return [null,null];
+ if(raw.length>=220000)throw new Error('Stored layout is too large');
+ const data=JSON.parse(raw);
+ if(!Array.isArray(data)||data.length!==2)throw new Error('Unknown layout');
+ return data.map((w,j)=>verify(w,floors[j])?w:null);
+}
 const digits=n=>Number(n.toFixed(3)).toString();
 const compactScreen='(max-width:820px), (pointer:coarse) and (max-width:1100px)';
-// Prefer the tapped free space; otherwise use the largest free part of the wall.
-function freeSpan(w,at=null){
+
+// Place a new element only in the bay the visitor touched. A tap inside an
+// existing door/window must never silently move a new one across the room.
+function freeSpan(w,at){
  let start=0;
- const spans=[];
- for(const o of [...w.openings].sort((a,b)=>a.offset-b.offset).concat({offset:length(w),width:0})){
-  if(o.offset-start>=.1)spans.push([start,o.offset]);
+ const L=length(w);
+ for(const o of [...w.openings].sort((a,b)=>a.offset-b.offset).concat({offset:L,width:0})){
+  if(at>=start&&at<=o.offset){
+   const width=round(Math.min(.9,o.offset-start));
+   if(width<.1)return null;
+   return {width,offset:round(Math.max(start,Math.min(o.offset-width,at-width/2)))};
+  }
   start=o.offset+o.width;
  }
- const [a,b]=spans.find(([l,r])=>at!==null&&at>=l&&at<=r&&r-l>=.7)||
-  spans.sort((x,y)=>(y[1]-y[0])-(x[1]-x[0]))[0]||[0,length(w)];
- const width=Math.min(.9,b-a);
- const offset=Math.min(b-width,Math.max(a,(at!==null&&at>=a&&at<=b?at:(a+b)/2)-width/2));
- return {offset,width,full:!spans.length};
+ return null;
 }
+const pointAt=(w,offset)=>w.a.map((v,k)=>v+(w.b[k]-v)*offset/length(w));
+const display=v=>digits(v).replace('.',',');
+const coordIds=['wallAX','wallAZ','wallBX','wallBZ'];
+const fitHint='Нажмите на стену, дверь, окно или проём.';
+const rulerHint='Укажите первую точку на плане.';
+// Subpixel transforms may put a half-centimetre just below the rounding boundary.
+const meters=(a,b)=>(Math.round(dist(a,b)*100+1e-8)/100).toFixed(2).replace('.',',')+' м';
 
-// Keep one set of real inputs and handlers. Return each one to its native desktop
-// location on a breakpoint change; never duplicate IDs or editable values.
-function compactControls(panel,$){
- const narrow=matchMedia(compactScreen);
- const shell=document.createElement('div');
- shell.className='edit-mobile';
- shell.innerHTML=`
- <div class="ed-head">
-  <strong></strong>
-  <button type="button" data-page="main" aria-label="Закрыть настройки" title="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
- </div>
- <div data-slot="editStatus"></div>
- <div data-sheet="main">
-  <div class="ed-tools">
-   <div data-slot="draw"></div>
-   <div data-slot="editUndo"></div><div data-slot="editRedo"></div>
-   <button type="button" data-page="more" aria-label="Другие действия" title="Другие действия"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12h.2M12 12h.2M19.5 12h.2" stroke-width="3.5"/></svg></button>
-  </div>
-  <div class="ed-selected">
-   <button type="button" data-page="size">Размеры</button>
-   <button type="button" data-page="holes" title="Двери, окна и проёмы">Двери и окна</button>
-   <div data-slot="removeWall"></div>
-  </div>
- </div>
- <div data-sheet="size" class="ed-grid">
-  <div data-slot="wallLength"></div><div data-slot="wallT"></div>
-  <button type="button" data-page="coords">Координаты</button>
- </div>
- <div data-sheet="coords" class="ed-grid">
-  <div data-slot="wallAX"></div><div data-slot="wallAZ"></div><div data-slot="wallBX"></div><div data-slot="wallBZ"></div>
-  <button type="button" data-page="size">Размеры</button>
- </div>
- <div data-sheet="holes" class="ed-grid">
-  <div data-slot="editOpening"></div><div data-slot="openType"></div>
-  <div data-slot="openOffset"></div><div data-slot="openW"></div>
-  <div data-slot="openH"></div><div data-slot="openBottom"></div>
-  <div data-slot="removeOpening"></div><div data-slot="applyOpening"></div>
- </div>
- <div data-sheet="more" class="ed-grid">
-  <label>Стена на плане<span data-slot="editWall"></span></label>
-  <button type="button" id="editFit">Весь план</button><div data-slot="editReset"></div>
-  <small>Эскиз не подтверждает возможность демонтажа. Правки видны только в этом браузере.</small>
- </div>`;
- panel.append(shell);
- const header=shell.querySelector('.ed-head'), main=shell.querySelector('[data-sheet="main"]');
- const pages={main:'',size:'Размеры стены',coords:'Координаты стены',holes:'Двери, окна и проёмы',more:'Другие действия'};
- const undoPath='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 4-5 5 5 5M3 9h11a6 6 0 1 1 0 12h-2"/></svg>';
- const draw=panel.querySelector('[data-edit-tool="draw"]');
- const restore=[];
- const setPage=page=>{
-  if(!narrow.matches)return;
-  for(const sheet of shell.querySelectorAll('[data-sheet]'))sheet.hidden=sheet.dataset.sheet!==page;
-  if(page==='size'||page==='coords')shell.querySelector('[data-sheet="'+page+'"]').append($('applyWall'));
-  header.hidden=page==='main';header.querySelector('strong').textContent=pages[page];
-  shell.dataset.page=page;$('editStatus').hidden=page!=='main';panel.scrollTop=0;
- };
- function adapt(){
-  if(!narrow.matches){
-   while(restore.length)restore.pop()();
-   $('editStatus').hidden=false;
-   panel.classList.remove('edit-compact');
-   return;
-  }
-  if(restore.length)return;
-  panel.classList.add('edit-compact');
-  for(const slot of shell.querySelectorAll('[data-slot]')){
-   const id=slot.dataset.slot, control=id==='draw'?draw:$(id);
-   const node=id==='editWall'?control:(control.closest('label')||control);
-   const anchor=document.createComment(id);node.replaceWith(anchor);slot.append(node);
-   restore.push(()=>anchor.replaceWith(node));
-  }
-  const apply=$('applyWall'),marker=document.createComment('applyWall');
-  apply.replaceWith(marker);shell.querySelector('[data-sheet="size"]').append(apply);
-  restore.push(()=>marker.replaceWith(apply));
-  for(const [b,label] of [[draw,'+ Стена'],[$('removeWall'),'Убрать'],[$('removeOpening'),'Убрать'],[apply,'Применить'],[$('applyOpening'),'Сохранить'],[$('editUndo'),undoPath],[$('editRedo'),undoPath]]){
-   const old=b.innerHTML;
-   if(b!==draw){b.setAttribute('aria-label',b.textContent);b.title=b.textContent;}
-   b.innerHTML=label;
-   restore.push(()=>{b.innerHTML=old;b.removeAttribute('aria-label');b.removeAttribute('title');});
-  }
-  for(const [id,title] of [['openOffset','От начала, м'],['openBottom','От пола, м']]){
-   const node=$(id).closest('label').firstChild,before=node.textContent;
-   node.textContent=title;restore.push(()=>{node.textContent=before;});
-  }
-  const bottom=$('openBottom').closest('label');
-  restore.push(()=>{bottom.hidden=false;$('applyOpening').disabled=false;});
-  setPage('main');
- }
- adapt();
- return {narrow,adapt,setPage,get page(){return narrow.matches?shell.dataset.page:'main';},
-  sync(w,tool){
-   if(!narrow.matches)return;
-   if(!w&&!['main','more'].includes(shell.dataset.page))setPage('main');
-   main.querySelector('.ed-selected').hidden=!w||tool==='draw';
-   draw.textContent=tool==='draw'?'Отменить рисование':'+ Стена';
-  },
-  opening(){if(narrow.matches)$('openBottom').closest('label').hidden=$('openType').value!=='window';}
- };
-}
 export function makeEditor({floors,map,panel,changed,view}){
- let edits=[null,null], history=[[],[]], future=[[],[]], i=1, active=false, tool='pick', sel='', pending=null, svgLayer=null, drag=null, ignoreClick=false;
- let persistent=true;
- try{
-  const raw=localStorage.getItem(KEY);
-  if(raw&&raw.length<220000){const data=JSON.parse(raw);
-   if(Array.isArray(data)&&data.length===2)edits=data.map((w,j)=>verify(w,floors[j])?w:null);
-  }
- }catch{persistent=false;}
+ let edits=[null,null], history=[[],[]], future=[[],[]], i=0, active=false;
+ let tool='pick', sel='', hole='', pending=null, svgLayer=null, drag=null, ignoreClick=false;
+ let measurePoints=[], measureTap=null;
+ let base=null, zoom=1, corner=[0,0], pinch=null, pan=null;
+ const fingers=new Map(), narrow=matchMedia(compactScreen);
  const $=id=>panel.querySelector('#'+id);
- const compact=compactControls(panel,$);
- const status=s=>{ $('editStatus').textContent=s;$('editStatus').hidden=false; };
- let lastHit=null;
+ const field=id=>$(id).valueAsNumber;
+ const scale=()=>Math.abs(map.getScreenCTM()?.a||1);
+ const status=(s,error=false)=>{
+  const label=$('editStatus');
+  label.dataset.error=String(error||!!warning[i]);
+  label.textContent=warning[i]?s+' '+warning[i]:s;
+  if(error)panel.scrollTop=0;
+  label.hidden=false;
+ };
+ const reject=reason=>status(reason,true);
  const level=j=>j-1;
+ // Each tab edits an immutable per-floor snapshot. Never replace a newer
+ // version of the same floor or write a stale copy of the other floor.
+ const warning=['',''];
+ const temporary='Правки доступны только до перезагрузки.';
+ try{edits=readEdits(localStorage.getItem(KEY),floors);}
+ catch{warning.fill(temporary);}
+ const saved=edits.map(w=>JSON.stringify(w));
  function get(j){
   const k=level(j);return edits[k]===null?floors[k]:{...floors[k],walls:edits[k],finishBaseWalls:floors[k].walls};
  }
- function save(){try{localStorage.setItem(KEY,JSON.stringify(edits));persistent=true;}catch{persistent=false;}}
+ function save(){
+  try{
+   const fresh=readEdits(localStorage.getItem(KEY),floors);
+   const external=JSON.stringify(fresh[i]),ours=JSON.stringify(edits[i]);
+   if(external!==saved[i]&&external!==ours){
+    warning[i]='Этаж изменён в другой вкладке. Ваш вариант остаётся здесь до перезагрузки.';
+    return;
+   }
+   fresh[i]=edits[i];
+   const raw=JSON.stringify(fresh);
+   if(raw.length>=220000)throw new Error('Layout is too large');
+   localStorage.setItem(KEY,raw);
+   saved[i]=ours;warning[i]='';
+  }catch{warning[i]=temporary;}
+ }
+
  function picked(){return get(i+1).walls.find(w=>w.id===sel);}
- function commit(walls,msg){
-  if(!verify(walls,floors[i])){status('Проверьте размеры: проём должен целиком помещаться в стене и не пересекать другие проёмы.');return false;}
-  history[i].push(edits[i]);if(history[i].length>35)history[i].shift();
-  edits[i]=JSON.stringify(walls)===JSON.stringify(floors[i].walls)?null:walls;
-  future[i]=[];save();compact.setPage('main');lastHit=null;changed();status(msg+(persistent?'':' Копия сохранена только до закрытия страницы.'));return true;
+ function cut(w=picked()){return w?.openings.find(o=>o.id===hole);}
+ function menu(on){
+  $('editAdd').setAttribute('aria-expanded',String(on));
+  $('addMenu').hidden=!on;
+  panel.dataset.menu=on?'open':'closed';
+ }
+ function resetChoice(wall='',opening=''){
+  sel=wall;hole=opening;pending=null;tool='pick';
+  measurePoints=[];measureTap=null;
+  $('wallCoords').open=false;
+  menu(false);
+ }
+ function commit(walls,msg,selection){
+  if(!verify(walls,floors[i])){reject('Проверьте размеры и положение проёмов. Они не должны пересекаться или выходить за стену.');return false;}
+  if(selection)resetChoice(...selection);
+  const next=JSON.stringify(walls);
+  if(next!==JSON.stringify(get(i+1).walls)){
+   history[i].push(edits[i]);if(history[i].length>35)history[i].shift();
+   edits[i]=next===JSON.stringify(floors[i].walls)?null:walls;
+   future[i]=[];save();
+  }
+  changed();status(msg);return true;
  }
  function switchHistory(back){
+  if(tool==='measure')return;
   const source=(back?history:future)[i], target=(back?future:history)[i];if(!source.length)return;
-  target.push(edits[i]);edits[i]=source.pop();pending=null;tool='pick';lastHit=null;save();changed();status(back?'Изменение отменено.':'Изменение возвращено.');
+  target.push(edits[i]);edits[i]=source.pop();
+  const w=picked();resetChoice(w?.id,cut(w)?.id);
+  save();changed();status(back?'Изменение отменено.':'Изменение возвращено.');
  }
- function mutate(fn,msg){const walls=clone(get(i+1).walls);fn(walls,walls.find(w=>w.id===sel));return commit(walls,msg);}
+ function mutate(fn,msg,selection){
+  const before=get(i+1).walls,walls=clone(before);
+  fn(walls,walls.find(w=>w.id===sel));
+  if(newOverlap(walls,before)){reject('Здесь уже есть стена. Измените длину или положение.');return false;}
+  return commit(walls,msg,selection);
+ }
  function snap(p){
   let d=.27,q=null;
-  for(const w of get(i+1).walls){if(tool==='pick'&&sel===w.id&&drag)continue;
+  for(const w of get(i+1).walls){
+   if(sel===w.id&&drag)continue;
    for(const pos of [w.a,w.b,nearest(p,w.a,w.b).p]){const n=dist(p,pos);if(n<d){d=n;q=[...pos];}}
   }
-  return q?q.map(round):p.map(n=>round(Math.round(n*20)/20));
+  if(q)return q.map(round);
+  const snapped=p.map(n=>round(Math.round(n*20)/20));
+  // A small screen-space lock helps a finger draw straight lines.
+  if(pending&&dist(p,pending)>.2){
+   const axis=Math.abs(p[0]-pending[0])<Math.abs(p[1]-pending[1])?0:1;
+   if(Math.abs(p[axis]-pending[axis])<Math.min(.13,4/(100*scale())))snapped[axis]=pending[axis];
+  }
+  return snapped;
  }
  function inFloor(p){
   const floor=get(i+1);
   return floor.areas.some(a=>inside(p,a.polygon)||a.polygon.some((v,j)=>dist(p,nearest(p,v,a.polygon[(j+1)%a.polygon.length]).p)<=.11));
  }
  function wallIn(a,b){return Array.from({length:21},(_,j)=>j/20).every(t=>inFloor(a.map((x,k)=>x+(b[k]-x)*t)));}
- function select(id,hit=null){
-  sel=id;pending=null;tool='pick';lastHit=hit;
-  compact.setPage('main');
-  const w=picked();
+ function select(id='',opening=''){
+  resetChoice(id,opening);
+  const w=picked(),o=cut(w);
   changed();
-  if(compact.narrow.matches&&w){
-   const at=hit===null?null:w.openings.find(o=>hit>=o.offset&&hit<=o.offset+o.width);
-   if(!at)$('openType').value='door';
-   $('editOpening').value=at?.id||'';populateOpening();
-   status('Стена '+($('editWall').selectedIndex)+' · '+digits(length(w)).replace('.',',')+' м · толщина '+digits(w.thickness*100).replace('.',',')+' см');
-  }else status(id?'Стена выбрана.':'Коснитесь стены или добавьте новую.');
+  if(o)status(types[o.type]+'. Точка отмечает начало стены.');
+  else status(w?'Стена. Тяните за середину или за концы.':fitHint);
  }
  function coords(e){
   const m=map.getScreenCTM();if(!m)return null;
   const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());return [p.x/100,p.y/100];
  }
- function pickAt(p){
-  const m=map.getScreenCTM();let near=null,best=Infinity;
+ function pickAt(p,touch=false){
+  const finger=touch||narrow.matches;
+  const radius=Math.min(finger?1.35:.46,(finger?17:10)/(100*scale()));
+  let hit=null,best=Infinity;
+  // Hit-testing is in screen pixels and uses the nearest axis. The larger
+  // invisible touch area does not change any wall or opening dimensions.
   for(const w of get(i+1).walls){
-   const q=nearest(p,w.a,w.b);const d=dist(q.p,p),radius=Math.max(w.thickness/2+.055,compact.narrow.matches?Math.min(1,17/(100*Math.abs(m?.a||1))):Math.min(.46,13/(100*Math.abs(m?.a||1))));
-   if(d<=radius&&d<best){best=d;near=w;}
+   const q=nearest(p,w.a,w.b), d=dist(q.p,p);
+   if(d>Math.max(w.thickness/2+.055,radius)||d>=best)continue;
+   best=d;
+   const at=q.t*length(w);
+   const o=w.openings.find(x=>at>=x.offset&&at<=x.offset+x.width);
+   hit={w,at,o};
   }
-  return near;
+  return hit;
+ }
+ function windowField(){
+  $('openBottom').closest('label').hidden=$('openType').value!=='window';
  }
  function sync(){
-  const all=get(i+1).walls,w=picked(), selected=$('editWall'), oldOpening=$('editOpening').value;
-  selected.replaceChildren(new Option('Выберите стену…',''),...all.map((x,j)=>new Option((x.id.startsWith('new-')?'Новая стена ':'Стена ')+(j+1),x.id)));
-  selected.value=w?.id??''; $('wallFields').hidden=!w; $('removeWall').disabled=!w;
-  $('editUndo').disabled=!history[i].length;$('editRedo').disabled=!future[i].length;$('editReset').disabled=edits[i]===null;
-  if(w){
-   for(const [id,value] of [['wallT',w.thickness],['wallLength',length(w)],['wallAX',w.a[0]],['wallAZ',w.a[1]],['wallBX',w.b[0]],['wallBZ',w.b[1]]])$(id).value=digits(value);
+  const w=picked(),o=cut(w), adding=tool!=='pick', measuring=tool==='measure';
+  panel.dataset.mode=measuring?'measure':adding?'adding':o?'hole':w?'wall':'idle';
+  panel.dataset.tool=tool;
+  $('editRuler').setAttribute('aria-pressed',String(measuring));
+  $('wallFields').hidden=!w||!!o||adding;
+  $('openingFields').hidden=!o||adding;
+  $('editCancel').hidden=!adding&&!w;
+  const cancel=measuring?'Закрыть линейку':adding?'Отменить добавление':'Снять выделение';
+  $('editCancel').title=cancel;$('editCancel').setAttribute('aria-label',cancel);
+  $('editUndo').disabled=measuring||!history[i].length;$('editRedo').disabled=measuring||!future[i].length;
+  $('editReset').disabled=measuring||edits[i]===null;
+  if(o){
+   $('openType').value=o.type;
+   $('openW').value=digits(o.width);$('openH').value=digits(o.height);
+   $('openOffset').value=digits(o.offset);$('openBottom').value=digits(o.bottom);
+   windowField();
+  }else if(w){
+   $('wallT').value=digits(w.thickness);$('wallLength').value=digits(length(w));
+   coordIds.forEach((id,k)=>$(id).value=digits([...w.a,...w.b][k]));
   }
-  const openings=$('editOpening');openings.replaceChildren(new Option('Добавить…',''),...(w?.openings??[]).map((o,j)=>new Option(types[o.type]+' '+(j+1),o.id)));
-  if(w?.openings.some(o=>o.id===oldOpening))openings.value=oldOpening;
-  compact.sync(w,tool);populateOpening();
   for(const b of panel.querySelectorAll('[data-edit-tool]'))b.setAttribute('aria-pressed',String(tool===b.dataset.editTool));
  }
- function populateOpening(){
-  const w=picked(),o=w?.openings.find(o=>o.id===$('editOpening').value);
-  if(o)$('openType').value=o.type;
-  const t=$('openType').value;
-  const gap=w?freeSpan(w,lastHit):null;
-  $('openOffset').value=digits(o?.offset??gap?.offset??0);
-  $('openW').value=digits(o?.width??gap?.width??.9);
-  $('openH').value=digits(o?.height??(t==='window'?1.25:2.1));
-  $('openBottom').value=digits(o?.bottom??(t==='window'?.9:0));
-  $('removeOpening').disabled=!o;compact.opening();
-  if(compact.narrow.matches){
-   $('applyOpening').disabled=!!(!o&&gap?.full);
-   if(compact.page==='holes'){
-    $('editStatus').hidden=true;
-    if(!o&&gap?.full)status('Нет свободного места. Выберите существующий элемент.');
-   }
-  }
-  previewOpening();
- }
- let base=null, zoom=1, corner=[0,0], pinch=null, pan=null;
- const fingers=new Map();
  function previewOpening(){
   if(!svgLayer)return;
   svgLayer.querySelector('.ed-opening')?.remove();
-  const w=picked();if(!w||compact.page!=='holes')return;
-  const start=$('openOffset').valueAsNumber,end=start+$('openW').valueAsNumber;
-  if(!valid(start,0,length(w))||!valid(end,start+.1,length(w)+.004))return;
-  const at=d=>w.a.map((v,k)=>v+(w.b[k]-v)*d/length(w));
+  const w=picked(),o=cut(w);if(!o)return;
+  const start=field('openOffset'),end=start+field('openW');
+  const ok=valid(start,0,length(w))&&valid(end,start+.1,length(w)+.004);
   const group=svgNode(svgLayer,'g',{class:'ed-opening'});
-  edge(group,at(start),at(end),{stroke:'#246650','stroke-width':6,'vector-effect':'non-scaling-stroke'});
-  svgNode(group,'circle',{cx:w.a[0]*100,cy:w.a[1]*100,r:4/Math.abs(map.getScreenCTM()?.a||1),fill:'#246650'});
+  edge(group,w.a,w.b,{stroke:'#ce8042','stroke-width':3,'stroke-opacity':'.62','vector-effect':'non-scaling-stroke'});
+  edge(group,pointAt(w,ok?start:o.offset),pointAt(w,ok?end:o.offset+o.width),{stroke:ok?'#bd592c':'#ac3723','stroke-width':7,'vector-effect':'non-scaling-stroke'});
+  svgNode(group,'circle',{cx:w.a[0]*100,cy:w.a[1]*100,'data-edit-radius':4,r:4/scale(),fill:'#bd592c'});
+ }
+ // Measurements live only on this drawing, in metres. Never snap to wall
+ // axes or round the endpoints: one can measure between two inside faces.
+ function renderMeasure(preview){
+  if(!svgLayer||tool!=='measure')return;
+  const [a,b=preview]=measurePoints;
+  if(!a)return;
+  const s=scale();
+  svgLayer.querySelector('.ed-ruler')?.remove();
+  const g=svgNode(svgLayer,'g',{id:'measureOverlay',class:'ed-ruler'});
+  const ink='#a84d24',paper='#fffdf5';
+  if(b&&dist(a,b)>=.005){
+   const line={'vector-effect':'non-scaling-stroke','stroke-linecap':'round'};
+   if(preview)line['stroke-dasharray']='6 5';
+   edge(g,a,b,{...line,stroke:paper,'stroke-width':5});
+   edge(g,a,b,{...line,stroke:ink,'stroke-width':2.5});
+   // Offset the badge normal to the segment. Flip it near an edge, keep
+   // its type and the two handles at a constant size when pinching.
+   const run=dist(a,b),nx=(b[1]-a[1])/run,ny=(a[0]-b[0])/run;
+   const offset=42*Math.abs(nx)+14*Math.abs(ny)+8;
+   const mx=(a[0]+b[0])*50,my=(a[1]+b[1])*50;
+   const x=(mx-corner[0])*s,y=(my-corner[1])*s;
+   const width=base[2]*s/zoom,height=base[3]*s/zoom;
+   const bound=(v,r,max)=>Math.max(r,Math.min(v,max-r));
+   const label=sign=>[x+sign*nx*offset,y+sign*ny*offset];
+   let [cx,cy]=label(1);
+   if(cx<42||cx>width-42||cy<14||cy>height-14)[cx,cy]=label(-1);
+   const tx=corner[0]+bound(cx,42,width)/s,ty=corner[1]+bound(cy,14,height)/s;
+   const badge=svgNode(g,'g',{transform:'translate('+tx+' '+ty+') scale('+1/s+')'});
+   svgNode(badge,'rect',{x:-40,y:-13,width:80,height:26,rx:5,fill:'#19392f',stroke:paper,'stroke-width':1.5});
+   svgNode(badge,'text',{y:5,'text-anchor':'middle',fill:paper,'font-size':15,'font-weight':600}).textContent=meters(a,b);
+  }
+  for(const p of measurePoints)svgNode(g,'circle',{cx:p[0]*100,cy:p[1]*100,r:5/s,fill:ink,stroke:paper,'stroke-width':2/s});
+ }
+ function measure(p){
+  if(measurePoints.length!==1)measurePoints=[p];
+  else if(dist(measurePoints[0],p)<.005){status('Укажите другую точку на плане.');return;}
+  else measurePoints.push(p);
+  renderMeasure();
+  status(measurePoints.length===1?'Укажите вторую точку на плане.':'По схеме: '+meters(...measurePoints)+'.');
  }
  function scaleMarks(){
-  if(!svgLayer||!compact.narrow.matches)return;
-  const scale=Math.abs(map.getScreenCTM()?.a||1);
-  for(const circle of svgLayer.querySelectorAll('circle[data-edit-radius]'))circle.setAttribute('r',Number(circle.dataset.editRadius)/scale);
+  if(!svgLayer)return;
+  const s=scale();
+  for(const c of svgLayer.querySelectorAll('circle[data-edit-radius]')){
+   // Keep endpoint grips spaced on short spans at small zoom levels.
+   const radius=Number(c.dataset.editRadius);
+   const cap=Number(c.dataset.radiusCap)||Infinity;
+   c.setAttribute('r',Math.min(radius/s,Math.max(3/s,cap)));
+  }
+  renderMeasure();
  }
+
  function setFrame(x,y,factor){
   if(!base)return;
   zoom=Math.min(5,Math.max(1,factor));
   corner=[x,y].map((v,k)=>Math.max(base[k],Math.min(base[k]+base[k+2]*(1-1/zoom),v)));
   map.setAttribute('viewBox',[...corner,base[2]/zoom,base[3]/zoom].join(' '));
-  scaleMarks();$('editFit').disabled=zoom===1;
+  scaleMarks();$('editFit').disabled=$('editFit').hidden=zoom===1;
  }
  function fit(){if(base)setFrame(base[0],base[1],1);}
  function clearTouch(){
   drag?.line?.remove();drag=null;
-  fingers.clear();pinch=pan=null;ignoreClick=false;
+  fingers.clear();pinch=pan=null;measureTap=null;ignoreClick=false;
  }
- function resetFrame(){clearTouch();base=null;zoom=1;lastHit=null;}
+ function resetFrame(){clearTouch();base=null;zoom=1;}
  function screenPoint(p){return coords({clientX:p[0],clientY:p[1]});}
  function centered(point,anchor,factor){
   if(!base||!anchor)return;
@@ -280,65 +324,99 @@ export function makeEditor({floors,map,panel,changed,view}){
  function pair(){
   const [a,b]=fingers.values();return {mid:[(a[0]+b[0])/2,(a[1]+b[1])/2],distance:Math.max(1,dist(a,b))};
  }
- compact.narrow.addEventListener?.('change',()=>{
-  resetFrame();compact.adapt();
-  if(active){changed();status('Коснитесь стены или добавьте новую.');}
- });
- if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(active){scaleMarks();previewOpening();}}).observe(map);
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(active)scaleMarks();}).observe(map);
  function draw(){
-  if(compact.narrow.matches){
-   if(!base){base=map.getAttribute('viewBox').split(/[ ,]+/).map(Number);corner=base.slice(0,2);}
-   setFrame(...corner,zoom);
-  }
   sync();
+  if(!base){base=map.getAttribute('viewBox').split(/[ ,]+/).map(Number);corner=base.slice(0,2);}
+  setFrame(...corner,zoom);
+  map.firstElementChild?.setAttribute('cursor','inherit');
   svgLayer=svgNode(map,'g',{'class':'edit-geometry','aria-hidden':'true','pointer-events':'none'});
-  const w=picked(),radius=Math.max(15,Math.min(50,9/Math.abs(map.getScreenCTM()?.a||1)));
-  if(w){
-   edge(svgLayer,w.a,w.b,{stroke:'#ce8042','stroke-width':Math.max(9,w.thickness*100),'stroke-opacity':'.62'});
-   for(const key of ['a','b']){
-    const g={cx:w[key][0]*100,cy:w[key][1]*100,r:radius,'data-grip':key,'pointer-events':'all'};
-    if(compact.narrow.matches)svgNode(svgLayer,'circle',{...g,'data-edit-radius':19,fill:'transparent'});
-    svgNode(svgLayer,'circle',{...g,class:'edit-grip','data-edit-radius':8});
+  const w=picked();
+  // Plain openings look like whitespace on the unedited plan. In edit mode
+  // only, give them a discreet dashed trace so they can be tapped directly.
+  for(const wall of get(i+1).walls){
+   for(const o of wall.openings)if(o.type==='opening'){
+    edge(svgLayer,pointAt(wall,o.offset),pointAt(wall,o.offset+o.width),{stroke:'#537c6e','stroke-width':2,'stroke-dasharray':'4 3','vector-effect':'non-scaling-stroke'});
    }
   }
-  if(pending)svgNode(svgLayer,'circle',{cx:pending[0]*100,cy:pending[1]*100,r:radius,class:'edit-start','data-edit-radius':8});
+  if(w&&!hole){
+   edge(svgLayer,w.a,w.b,{stroke:'#ce8042','stroke-width':Math.max(9,w.thickness*100),'stroke-opacity':'.62'});
+   edge(svgLayer,w.a,w.b,{stroke:'#bd592c','stroke-width':2,'vector-effect':'non-scaling-stroke'});
+   for(const key of ['a','b','move']){
+    const p=key==='move'?pointAt(w,length(w)/2):w[key];
+    const g={cx:p[0]*100,cy:p[1]*100,'data-grip':key,'pointer-events':'all',class:'edit-grip','data-edit-radius':key==='move'?6:7,'data-radius-cap':length(w)*19};
+    svgNode(svgLayer,'circle',g);
+    if(key==='move')svgNode(svgLayer,'circle',{cx:p[0]*100,cy:p[1]*100,'data-edit-radius':2,fill:'#984f2b'});
+   }
+  }
+  if(pending)svgNode(svgLayer,'circle',{cx:pending[0]*100,cy:pending[1]*100,class:'edit-start','data-edit-radius':7});
   scaleMarks();previewOpening();
+ }
+ function addCut(hit){
+  if(!hit){reject('Нажмите на свободный участок стены.');return;}
+  const {w,at,o}=hit;
+  const gap=o?null:freeSpan(w,at);
+  if(!gap){reject('Это место занято. Нажмите на свободный участок стены.');return;}
+  const id=uid('hole'), windowType=tool==='window';
+  const opening={id,type:tool,...gap,height:windowType?1.25:2.1,bottom:windowType?.9:0};
+  mutate(walls=>walls.find(wall=>wall.id===w.id).openings.push(opening),
+   types[tool]+': '+display(gap.width)+' м. Уточните размеры, если нужно.',[w.id,id]);
  }
  function drawing(e){
   if(!active)return;
-  if(ignoreClick){ignoreClick=false;return;}
-  const p=coords(e);if(!p)return;
-  if(compact.page!=='main'){openPage('main');return;}
-  if(tool==='pick'){const w=pickAt(p);select(w?.id??'',w?nearest(p,w.a,w.b).t*length(w):null);return;}
+  if(ignoreClick){if(tool!=='measure')ignoreClick=false;return;}
+  if(!$('addMenu').hidden){menu(false);return;}
+  const p=measureTap||coords(e);measureTap=null;if(!p)return;
+  if(tool==='measure'){measure(p);return;}
+  if(tool!=='draw'){
+   const hit=pickAt(p,e.pointerType==='touch');
+   if(tool==='pick')select(hit?.w.id,hit?.o?.id);
+   else addCut(hit);
+   return;
+  }
   const q=snap(p);
-  if(!inFloor(q)){status('Выберите точку внутри контура этажа.');return;}
+  if(!inFloor(q)){reject('Выберите точку внутри контура этажа.');return;}
   if(!pending){pending=q;changed();status('Отметьте второй конец стены.');return;}
   const a=pending,b=q;
-  if(dist(a,b)<.2||!wallIn(a,b)){status('Стена должна быть длиннее 20 см и не выходить за контур этажа.');return;}
-  if(get(i+1).walls.some(w=>(dist(a,w.a)<.08&&dist(b,w.b)<.08)||(dist(b,w.a)<.08&&dist(a,w.b)<.08))){status('Здесь уже есть стена.');return;}
-  const id=uid('new');sel=id;pending=null;tool='pick';
-  mutate(walls=>walls.push({id,a,b,thickness:.12,openings:[]}),'Стена добавлена. Можно посмотреть её в 3D.');
+  if(!valid(dist(a,b),.2,38)||!wallIn(a,b)){reject('Стена должна быть не короче 20 см и не выходить за контур этажа.');return;}
+  if(get(i+1).walls.some(w=>(dist(a,w.a)<.08&&dist(b,w.b)<.08)||(dist(b,w.a)<.08&&dist(a,w.b)<.08))){reject('Здесь уже есть стена.');return;}
+  const id=uid('new');
+  mutate(walls=>walls.push({id,a,b,thickness:.12,openings:[]}),'Стена добавлена. Уточните длину и толщину.',[id]);
  }
  map.addEventListener('click',drawing);
+ // The whole selected span can be dragged, not just its middle marker. A
+ // stationary tap on the same span still selects a door or window beneath.
+ function gripAt(e,p,w){
+  if(e.target.dataset?.grip)return e.target.dataset.grip;
+  const finger=e.pointerType==='touch'||narrow.matches;
+  const radius=(finger?17:10)/(100*scale());
+  const near=nearest(p,w.a,w.b);
+  const a=dist(p,w.a),b=dist(p,w.b);
+  if(Math.min(a,b)<radius&&(near.t<.25||near.t>.75))return a<b?'a':'b';
+  if(dist(near.p,p)<=Math.max(w.thickness/2,radius)&&pickAt(p,finger)?.w.id===w.id)return 'move';
+  return null;
+ }
  map.addEventListener('pointerdown',e=>{
   if(!active||e.button!==0)return;
+  measureTap=null;
   const here=[e.clientX,e.clientY];
-  if(compact.narrow.matches){
-   if(!fingers.size)ignoreClick=false;
-   fingers.set(e.pointerId,here);map.setPointerCapture?.(e.pointerId);
-   if(fingers.size>1){
-    drag?.line?.remove();drag=null;pan=null;ignoreClick=true;
-    const p=pair();pinch={zoom,distance:p.distance,anchor:screenPoint(p.mid)};return;
-   }
-   pan={start:here,anchor:screenPoint(here)};
+  if(!fingers.size)ignoreClick=false;
+  fingers.set(e.pointerId,here);map.setPointerCapture?.(e.pointerId);
+  if(fingers.size>1){
+   drag?.line?.remove();drag=null;pan=null;ignoreClick=true;
+   const p=pair();pinch={zoom,distance:p.distance,anchor:screenPoint(p.mid)};return;
   }
-  const k=e.target.dataset?.grip;if(tool!=='pick'||!k||compact.page!=='main')return;
-  drag={id:e.pointerId,k,p:null,start:here,line:edge(svgLayer,picked().a,picked().b,{stroke:'#ad5627','stroke-width':9,'stroke-dasharray':'22 12'})};
-  map.setPointerCapture?.(e.pointerId);e.preventDefault();
+  const anchor=screenPoint(here);
+  pan={start:here,anchor};
+  const w=picked();if(!anchor||!w||hole||tool!=='pick'||!$('addMenu').hidden)return;
+  const k=gripAt(e,anchor,w);if(!k)return;
+  drag={id:e.pointerId,k,anchor,start:here,line:null};
  });
  map.addEventListener('pointermove',e=>{
+  if(!active)return;
+  const here=[e.clientX,e.clientY];
   if(fingers.has(e.pointerId)){
-   const here=[e.clientX,e.clientY];fingers.set(e.pointerId,here);
+   fingers.set(e.pointerId,here);
    if(pinch&&fingers.size>1){
     const p=pair();centered(p.mid,pinch.anchor,pinch.zoom*p.distance/pinch.distance);return;
    }
@@ -346,87 +424,168 @@ export function makeEditor({floors,map,panel,changed,view}){
     ignoreClick=true;if(zoom>1)centered(here,pan.anchor,zoom);return;
    }
   }
-  if(drag?.id!==e.pointerId)return;const p=coords(e);if(!p)return;
-  if(!drag.p&&dist(drag.start,[e.clientX,e.clientY])<4)return;
-  const q=snap(p);drag.p=q;drag.line.setAttribute(drag.k==='a'?'x1':'x2',q[0]*100);drag.line.setAttribute(drag.k==='a'?'y1':'y2',q[1]*100);
+  if(drag?.id!==e.pointerId){
+   if(measurePoints.length===1&&!pinch&&!pan&&e.pointerType==='mouse')renderMeasure(coords(e));
+   if(pending&&!pinch&&!pan&&e.pointerType==='mouse'){
+    const p=coords(e);if(!p)return;
+    svgLayer.querySelector('.ed-ghost')?.remove();
+    edge(svgLayer,pending,snap(p),{class:'ed-ghost',stroke:'#ad5627','stroke-width':3,'stroke-dasharray':'6 5','vector-effect':'non-scaling-stroke'});
+   }
+   return;
+  }
+  const p=coords(e),w=picked();if(!p||!w)return;
+  if(!drag.line&&dist(drag.start,here)<(e.pointerType==='touch'?7:4))return;
+  ignoreClick=true;
+  const delta=p.map((n,k)=>n-drag.anchor[k]);
+  if(drag.k==='move'){
+   const shift=point=>point.map((v,k)=>v+round(Math.round(delta[k]*20)/20));
+   drag.a=shift(w.a);drag.b=shift(w.b);
+  }else{
+   // Use movement relative to the grip, so a finger slightly off its centre
+   // never causes the wall to jump when the first move event arrives.
+   const q=snap(w[drag.k].map((v,k)=>v+delta[k]));
+   drag.a=drag.k==='a'?q:w.a;drag.b=drag.k==='b'?q:w.b;
+  }
+  drag.line?.remove();
+  drag.line=edge(svgLayer,drag.a,drag.b,{stroke:'#ad5627','stroke-width':4,'stroke-dasharray':'9 4','vector-effect':'non-scaling-stroke'});
+ });
+ map.addEventListener('pointerleave',()=>{
+  svgLayer?.querySelector('.ed-ghost')?.remove();
+  if(measurePoints.length===1)renderMeasure();
  });
  function endDrag(e){
   if(fingers.delete(e.pointerId)){
+   // click coordinates can be integer CSS pixels even for subpixel taps.
+   if(tool==='measure'&&!ignoreClick&&e.type==='pointerup'&&!fingers.size)measureTap=coords(e);
    pinch=null;pan=null;
    if(fingers.size===1){const [start]=fingers.values();pan={start,anchor:screenPoint(start)};}
    if(e.type==='pointercancel')ignoreClick=true;
   }
   if(drag?.id!==e.pointerId)return;
-  const current=drag,w=picked();drag=null;current.line.remove();
-  if(!w||!current.p||e.type==='pointercancel')return;
-  ignoreClick=true;if(!compact.narrow.matches)setTimeout(()=>{ignoreClick=false;},0);
-  const a=current.k==='a'?current.p:w.a,b=current.k==='b'?current.p:w.b;
-  if(!wallIn(a,b)){status('Стена не должна выходить за контур этажа.');return;}
-  mutate((_,wall)=>{wall.a=a;wall.b=b;},'Граница стены изменена.');
+  const {line,a,b,k}=drag;drag=null;line?.remove();
+  if(!picked()||!line||e.type==='pointercancel')return;
+  ignoreClick=true;
+  if(!valid(dist(a,b),.2,38)||!wallIn(a,b)){reject('Проверьте границы: не короче 20 см и внутри этажа.');return;}
+  mutate((_,wall)=>{wall.a=a;wall.b=b;},k==='move'?'Стена перемещена.':'Граница стены изменена.');
  }
  map.addEventListener('pointerup',endDrag);map.addEventListener('pointercancel',endDrag);
  map.addEventListener('lostpointercapture',e=>{if(fingers.has(e.pointerId)||drag?.id===e.pointerId)clearTouch();});
  window.addEventListener('blur',clearTouch);
- function openPage(page){
-  compact.setPage(page);
-  if(page==='main'){
-   sync();
-   if(tool==='draw')status(pending?'Отметьте второй конец стены.':'Отметьте первый конец новой стены.');
-   else status(picked()?'Потяните за край стены или выберите действие.':'Коснитесь стены или добавьте новую.');
+
+ function applyWall(){
+  const w=picked();if(!w||hole)return;
+  const thickness=field('wallT'),run=field('wallLength');
+  const original=[...w.a,...w.b];
+  // Retain original sub-millimetre coordinates for fields not touched.
+  const values=coordIds.map((id,k)=>field(id)===round(original[k])?original[k]:field(id));
+  if(![...values,thickness,run].every(Number.isFinite)){reject('Заполните все размеры стены.');return;}
+  if(!valid(run,.2,38)){reject('Длина стены должна быть от 0,20 до 38 м.');return;}
+  if(!valid(thickness,.03,1.3)){reject('Толщина стены должна быть от 0,03 до 1,30 м.');return;}
+  const a=values.slice(0,2);let b=values.slice(2);
+  if(run!==round(length(w))&&run!==round(dist(a,b))){
+   if(dist(a,b)<.001){reject('Начало и конец стены должны различаться.');return;}
+   b=pointAt({a,b},run).map(round);
   }
-  if(page==='holes')populateOpening();
-  previewOpening();
+  if(!valid(dist(a,b),.2,38)||((dist(a,w.a)||dist(b,w.b))&&!wallIn(a,b))){
+   reject('Проверьте координаты: стена должна оставаться внутри этажа и быть не короче 20 см.');return;
+  }
+  mutate((_,wall)=>{wall.thickness=thickness;wall.a=a;wall.b=b;},'Размеры стены обновлены.');
  }
- panel.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&compact.page!=='main'){e.stopPropagation();openPage('main');}
+ function applyOpening(){
+  const w=picked(),o=cut(w);if(!o)return;
+  const type=$('openType').value;
+  const offset=field('openOffset'), width=field('openW'), height=field('openH'), bottom=type==='window'?field('openBottom'):0;
+  if(!valid(width,.1,length(w))||!valid(offset,0,length(w)-width+.001)){
+   reject('Ширина от 0,1 м. Проверьте отступ: элемент должен помещаться в стене.');return;
+  }
+  if(!valid(bottom,0,floors[i].height)||!valid(height,.1,floors[i].height-bottom+.001)){
+   reject('Проверьте высоту и отступ от пола. До потолка '+display(floors[i].height)+' м.');return;
+  }
+  if(w.openings.some(other=>other.id!==o.id&&offset<other.offset+other.width-.001&&offset+width>other.offset+.001)){
+   reject('Здесь уже есть другой элемент. Измените отступ или ширину.');return;
+  }
+  mutate((_,wall)=>Object.assign(cut(wall),{type,offset,width,height,bottom}),types[type]+': изменения сохранены.');
+ }
+ function removeSelected(){
+  const id=hole||sel;
+  if(!id)return;
+  if(hole)mutate((_,wall)=>{wall.openings=wall.openings.filter(o=>o.id!==id);},'Элемент убран. Стена сохранена.',[sel]);
+  else mutate(walls=>walls.splice(walls.findIndex(x=>x.id===id),1),'Стена убрана. Действие можно отменить.',[]);
+ }
+ function begin(next){
+  resetChoice();tool=next;
+  changed();
+  status(tool==='measure'?rulerHint:tool==='draw'?'Отметьте первый конец новой стены.':types[tool]+': нажмите на нужное место в стене.');
+ }
+ window.addEventListener('keydown',e=>{
+  if(!active||e.defaultPrevented)return;
+  const typing=e.target.matches?.('input,textarea,select,[contenteditable]');
+  if(e.key==='Escape'){
+   if(!$('addMenu').hidden){menu(false);$('editAdd').focus({preventScroll:true});}
+   else if(drag){clearTouch();ignoreClick=true;}
+   else if(sel||tool!=='pick'){select();map.focus({preventScroll:true});}
+   else return;
+  }else if(e.key==='Enter'&&e.target.matches?.('input')&&panel.contains(e.target)){
+   if(hole)applyOpening();else applyWall();
+  }else if(typing)return;
+  else if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){switchHistory(!e.shiftKey);}
+  else if(e.key==='Delete'&&sel&&!e.repeat)removeSelected();
+  else if(e.target===map&&tool==='pick'&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
+   // Keyboard users can move between elements without a visual wall list.
+   const all=get(i+1).walls.flatMap(w=>[[w.id,''],...w.openings.map(o=>[w.id,o.id])]);
+   if(!all.length)return;
+   const prev=e.key==='ArrowLeft'||e.key==='ArrowUp';
+   const index=all.findIndex(([id,o])=>id===sel&&o===hole);
+   const j=index<0?(prev?all.length-1:0):(index+(prev?-1:1)+all.length)%all.length;
+   select(...all[j]);
+   const w=picked(),o=cut(w);
+   status(o?types[o.type]+', ширина '+display(o.width)+' м.':'Стена, длина '+display(length(w))+' м, толщина '+display(w.thickness*100)+' см.');
+  }else return;
+  e.preventDefault();
+ });
+ document.addEventListener('click',e=>{
+  if(active&&!$('addMenu').hidden&&!panel.contains(e.target))menu(false);
  });
  panel.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.page){openPage(b.dataset.page);return;}
-  if(b.id==='editFit'){fit();openPage('main');return;}
-  if(b.dataset.editTool){
-   tool=compact.narrow.matches&&tool==='draw'?'pick':b.dataset.editTool;pending=null;
-   if(tool==='draw'){sel='';lastHit=null;}
-   changed();status(tool==='draw'?'Отметьте первый конец новой стены.':'Выберите стену на плане.');return;
-  }
-  const w=picked();
+  if(b.id==='editAdd'){menu($('addMenu').hidden);return;}
+  menu(false);
+  if(b.dataset.editTool){begin(b.dataset.editTool);return;}
   switch(b.id){
-   case 'editView': view();return;
-   case 'editUndo': switchHistory(true);return;
-   case 'editRedo': switchHistory(false);return;
-   case 'editReset': if(confirm('Удалить правки этого этажа и вернуть исходную планировку?')){sel='';tool='pick';pending=null;fit();commit(floors[i].walls,'Исходная планировка этажа восстановлена.');}return;
-   case 'removeWall': if(w){const id=sel;sel='';mutate(walls=>walls.splice(walls.findIndex(x=>x.id===id),1),'Стена убрана. Действие можно отменить.');}return;
-   case 'applyWall': {
-    if(!w)return;const n=id=>$(id).valueAsNumber,thickness=n('wallT'),run=n('wallLength');
-    let a=[n('wallAX'),n('wallAZ')], z=[n('wallBX'),n('wallBZ')];
-    if(![...a,...z,thickness,run].every(Number.isFinite)){status('Заполните все размеры стены.');return;}
-    if([...a,...z].every((v,k)=>Math.abs(v-[...w.a,...w.b][k])<.001)&&Math.abs(length(w)-run)>.001){
-     const old=length(w);z=w.b.map((v,k)=>round(a[k]+(v-w.a[k])*run/old));
-    }
-    if(!valid(dist(a,z),.2,38)||!valid(thickness,.03,1.3)||!wallIn(a,z)){status('Проверьте длину, расположение и толщину стены от 0,03 до 1,30 м.');return;}
-    mutate((_,wall)=>{wall.thickness=thickness;wall.a=a;wall.b=z;},'Размеры стены обновлены.');return;
-   }
-   case 'applyOpening': {
-    if(!w)return;const id=$('editOpening').value||uid('hole'),t=$('openType').value;
-    const o={id,type:t,offset:$('openOffset').valueAsNumber,width:$('openW').valueAsNumber,height:$('openH').valueAsNumber,bottom:t==='window'?$('openBottom').valueAsNumber:0};
-    if(mutate((_,wall)=>{wall.openings=wall.openings.filter(x=>x.id!==id);wall.openings.push(o);},'Элемент «'+types[t].toLowerCase()+'» сохранён на плане.')){
-     $('editOpening').value=id;populateOpening();
-    }return;
-   }
-   case 'removeOpening': if(w&&$('editOpening').value)mutate((_,wall)=>{wall.openings=wall.openings.filter(o=>o.id!==$('editOpening').value);},'Проём убран.');return;
+   case 'editRuler':clearTouch();if(tool==='measure')select();else begin('measure');return;
+   case 'editFit':fit();return;
+   case 'editCancel':clearTouch();select();return;
+   case 'selectWall':select(sel);return;
+   case 'editView':view();return;
+   case 'editUndo':switchHistory(true);return;
+   case 'editRedo':switchHistory(false);return;
+   case 'editReset':if(confirm('Удалить правки этого этажа и вернуть исходную планировку?')){
+    fit();commit(floors[i].walls,'Исходная планировка этажа восстановлена.',[]);
+   }return;
+   case 'removeWall':case 'removeOpening':removeSelected();return;
+   case 'applyWall':applyWall();return;
+   case 'applyOpening':applyOpening();return;
   }
  });
- $('editWall').addEventListener('change',()=>select($('editWall').value));
- $('editOpening').addEventListener('change',populateOpening);
- for(const field of ['openW','openOffset'])$(field).addEventListener('input',previewOpening);
+ for(const id of coordIds)$(id).addEventListener('input',()=>{
+  const values=coordIds.map(field);
+  if(values.every(Number.isFinite))$('wallLength').value=digits(dist(values.slice(0,2),values.slice(2)));
+ });
+ for(const id of ['openW','openOffset'])$(id).addEventListener('input',previewOpening);
  $('openType').addEventListener('change',()=>{
   const windowType=$('openType').value==='window';
   $('openH').value=windowType?'1.25':'2.1';$('openBottom').value=windowType?'0.9':'0';
-  compact.opening();previewOpening();
+  windowField();previewOpening();
  });
  return {get,draw,has:j=>edits[level(j)]!==null,set(j,on){
-  if(i!==level(j)||!on||!active){sel='';pending=null;tool='pick';resetFrame();compact.setPage('main');}
+  const reset=i!==level(j)||!on||!active;
+  if(reset){
+   const keepRuler=on&&active&&tool==='measure';
+   resetChoice();resetFrame();
+   if(keepRuler)tool='measure';
+   if(on)map.setAttribute('tabindex','0');else map.removeAttribute('tabindex');
+  }
   i=level(j);active=on;panel.hidden=!on;
-  if(on)status(compact.narrow.matches?'Коснитесь стены. Два пальца меняют масштаб.':'Выберите стену или начните рисовать новую.');
+  if(on&&reset)status(tool==='measure'?rulerHint:fitHint);
  }};
 }

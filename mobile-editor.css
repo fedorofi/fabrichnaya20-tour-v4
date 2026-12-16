@@ -1,90 +1,191 @@
-/* Visitor editing tools. No control is duplicated in the accessibility tree. */
-#editorPanel .edit-mobile {display: none}
-#editorPanel.edit-compact {
-  min-width: 0;
-  min-height: 0;
-  max-height: 58dvh;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 8px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
-  background: #f7f6ef;
-  border: 0;
-  border-top: 1px solid #cdd4ca;
-  font-variant-numeric: tabular-nums;
+/* One toolbar for pointer, touch and keyboard. The drawing is never under a sheet. */
+#map.editing{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer}
+#map.editing:focus-visible{outline:2px solid #986025;outline-offset:-3px}
+.stage:has(#editorPanel:is([data-mode=adding],[data-tool=measure])) #map.editing{cursor:crosshair}
+#map.editing [data-grip]{cursor:grab}
+#map.editing [data-grip]:active{cursor:grabbing}
+body[data-tour-mode=edit] .stage-foot>:not(#quickVisit){display:none}
+body[data-tour-mode=edit] .scene{min-height:0}
+body[data-tour-mode=edit] .stage{min-height:0}
+@media(min-width:821px) and (pointer:fine),(min-width:1101px){
+  body[data-tour-mode=edit] .stage>.stage-foot{display:none}
+  body[data-tour-mode=edit] .stage{grid-template-rows:auto minmax(0,1fr) auto}
 }
-#editorPanel.edit-compact > :not(.edit-mobile) {display: none}
-#editorPanel.edit-compact .edit-mobile {display: block;max-width: 590px;margin-inline: auto}
-.edit-mobile [data-slot] {display: contents}
-.edit-mobile #editStatus {
-  margin: 0 0 7px;
-  font-size: .875rem;
-  line-height: 1.3;
-  color: #355746;
-  text-wrap: pretty;
+
+#editorPanel{
+  --ed-ink:#19392f;--ed-muted:#365a4d;--ed-paper:#f8f7ef;--ed-line:#bdcbbf;--ed-accent:#224c3d;
+  container:editor / inline-size;
+  background:var(--ed-paper);color:var(--ed-ink);min-width:0;min-height:0;
+  max-height:56vh;max-height:56dvh;overflow:auto;overscroll-behavior:contain;
+  border:0;border-top:1px solid #c6d0be;padding:10px 16px;
+  scrollbar-color:#91aa9c var(--ed-paper);scrollbar-width:thin;
+  font-size:.94rem;line-height:1.25;font-variant-numeric:tabular-nums;
 }
-.edit-mobile .ed-head {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 3px}
-.edit-mobile .ed-head strong {font-weight:600;line-height:1.2;font-size:1.05rem}
-.edit-mobile .ed-head + [data-slot] #editStatus {color:#89371e}
-.edit-mobile .ed-head[hidden] + [data-slot] #editStatus {color:#355746}
-.edit-mobile .ed-tools,
-.edit-mobile .ed-selected,
-.edit-mobile .ed-grid {display:grid;align-items: end;gap:7px;min-width:0}
-.edit-mobile .ed-tools {grid-template-columns: minmax(0,1fr) repeat(3,44px)}
-.edit-mobile .ed-selected {grid-template-columns: 1fr 1.4fr .93fr;margin-top:7px}
-.edit-mobile .ed-grid {grid-template-columns: repeat(2,minmax(0,1fr))}
-.edit-mobile .ed-grid [data-slot="removeOpening"] button {grid-column:1}
-.edit-mobile [data-sheet="more"] label,
-.edit-mobile [data-sheet="more"] small {grid-column:1/-1}
-.edit-mobile [data-sheet="more"] small {font-size:.82rem;color:#436052;line-height:1.3}
-.edit-mobile .ed-grid label {display:grid;gap:3px;min-width:0;font-size:.86rem;line-height:1.2}
-#editorPanel.edit-compact :is(button,input,select) {
-  min-width:0;
-  width:100%;
-  min-height:44px;
-  padding:5px 6px;
-  font: inherit;
-  font-size: .94rem;
-  color: #193d30;
-  border:1px solid #aebfb4;
-  border-radius: 7px;
-  background:#fffef9;
-  line-height:1.15;
-  touch-action:manipulation;
+#editorPanel ::selection{background:#e8c99a;color:#17342b}
+.ed-frame{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;max-width:1000px;margin-inline:auto}
+.ed-message,.ed-history,.ed-commands{display:flex;align-items:center;gap:6px;min-width:0}
+#editStatus{margin:0;min-height:1.3em;flex:1;line-height:1.32;color:var(--ed-muted);text-wrap:pretty}
+#editStatus[data-error=true],#editorPanel [aria-invalid=true]{color:#8f3823}
+#editorPanel :is(button,input,select),#wallCoords summary{
+  min-width:0;min-height:44px;font:inherit;line-height:1.2;color:var(--ed-ink);border:1px solid var(--ed-line);
+  border-radius:6px;background:#fffef9;touch-action:manipulation;
 }
-#editorPanel.edit-compact :is(input,select) {font-size:1rem;padding-inline:9px}
-#editorPanel.edit-compact :is(button,input,select):focus-visible {outline:2px solid #9c5e22;outline-offset:1px}
-#editorPanel.edit-compact button {font-weight:550;display:flex;align-items:center;justify-content:center}
-#editorPanel.edit-compact button:disabled {opacity:.48;cursor:default}
-#editorPanel.edit-compact button:active:not(:disabled) {background:#dce7dc;color:#133b2d}
-#editorPanel.edit-compact :is(#applyWall,#applyOpening,[data-edit-tool="draw"]) {background:#20493b;border-color:#20493b;color:#fffef8}
-#editorPanel.edit-compact [data-edit-tool="draw"][aria-pressed="true"] {background:#f5e5ce;border-color:#c69156;color:#5a3616}
-#editorPanel.edit-compact :is(#editUndo,#editRedo,[data-page="more"]) {background:#e5ebe3;border-color:transparent}
-#editorPanel.edit-compact .ed-head button {width:44px;background:transparent;border-color:transparent}
-#editorPanel.edit-compact .edit-delete {color:#8f3823;border-color:#c49b86}
-.edit-mobile svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
-.edit-mobile #editRedo svg {transform:scaleX(-1)}
-#map.editing {user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-@media (max-width:355px) {
-  #editorPanel.edit-compact button {font-size:.865rem;padding-inline:4px}
-  .edit-mobile .ed-tools,.edit-mobile .ed-selected,.edit-mobile .ed-grid {gap:5px}
-  #editorPanel.edit-compact {padding-inline:8px}
+#editorPanel :is(input,select){
+  display:block;width:100%;font-size:1rem;padding:5px 8px;caret-color:#194331;
+  font-variant-numeric:tabular-nums;border-color:#95aa9d
 }
-@media (max-height:500px) and (orientation:landscape) and (min-width:560px) and (pointer:coarse) {
-  #editorPanel.edit-compact {
-    max-height:100%;
-    padding:6px max(10px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) 10px;
-    border:0;border-left:1px solid #cdd4ca;
-    align-content:center;
+#editorPanel input:invalid,#editorPanel [aria-invalid=true]{border-color:#ad4930}
+#editorPanel button,#wallCoords summary{
+  display:inline-flex;justify-content:center;align-items:center;gap:6px;min-width:44px;
+  font-weight:550;white-space:nowrap;cursor:pointer;padding:5px 13px
+}
+#editorPanel :is(button,input,select,summary):focus-visible{outline:2px solid #94531b;outline-offset:1px}
+#editorPanel button:disabled{opacity:.42;cursor:default}
+#editorPanel button svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#editorPanel button.ed-primary,#editorPanel #editAdd{background:var(--ed-accent);color:#fffef9;border-color:var(--ed-accent)}
+#editorPanel #editAdd[aria-expanded=true],#editorPanel [aria-pressed=true]{background:#e8c99a;border-color:#cfad7a;color:#242c24}
+#editAdd svg{transition:transform .16s ease-out}
+#editAdd[aria-expanded=true] svg{transform:rotate(45deg)}
+#editorPanel #editView{background:#e6ede4;border-color:#cdd9cc;color:#1b3d30}
+#editorPanel .edit-delete{color:#8d3826;border-color:#cba998}
+#editorPanel :is(#editFit,#editCancel,#editUndo,#editRedo){padding:0;width:44px}
+#editorPanel :is(#editFit,#editCancel){background:transparent;border-color:transparent}
+#editorPanel :is(#editUndo,#editRedo){background:#e6ede4;border-color:transparent}
+#editorPanel #editReset{background:transparent;border-color:transparent;color:var(--ed-muted)}
+#editorPanel #editReset:disabled{display:none}
+@media(hover:hover){
+  #editorPanel button:hover:not(:disabled),#wallCoords summary:hover{background:#dce7dc;color:#133b2d;border-color:#839b8d}
+  #editorPanel :is(button.ed-primary,#editAdd,#editView):hover:not(:disabled){background:#315f4c;color:white;border-color:#315f4c}
+  #editorPanel .edit-delete:hover:not(:disabled){background:#f8e6db;color:#762514;border-color:#b47457}
+}
+#editorPanel button:active:not(:disabled){background:#d6e5d7;color:#113e2b}
+.ed-note{font-size:.8rem;color:#486355;line-height:1.25;text-wrap:pretty}
+.ed-toolbar{display:grid;align-items:center;grid-template-columns:max-content max-content auto 1fr auto;gap:6px;min-width:0}
+#editAdd{grid-area:2/1}
+#editRuler{grid-area:2/2}
+#editCancel{grid-area:2/3}
+.ed-history{grid-area:2/4;justify-self:end}
+#editView{grid-area:2/5}
+#editorPanel:not([data-tool=measure]) .ed-measure-note,
+#editorPanel[data-tool=measure] :is(.ed-history,.ed-note:not(.ed-measure-note)){display:none}
+#editorPanel[data-tool=measure] .ed-message{min-height:44px}
+#editorPanel #editRuler[aria-pressed=true]{background:#e8c99a;border-color:#ad763a;color:#242c24}
+#measureOverlay text{font-variant-numeric:tabular-nums}
+#addMenu{grid-area:1/1/2/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.ed-toolbar:not(:has(#addMenu:not([hidden]))){row-gap:0}
+#wallFields,#openingFields{
+  display:grid;align-items:end;grid-template-columns:minmax(0,1fr) auto;gap:8px;
+  border-bottom:1px solid #d5dccf;padding-bottom:10px
+}
+#wallFields{grid-template-columns:minmax(0,1fr) auto auto}
+.ed-dimensions,.ed-coords,.ed-opening-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:6px}
+.ed-dimensions{max-width:340px}
+.ed-coords{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:7px}
+.ed-opening-fields{grid-template-columns:1.1fr 1fr 1fr 1.5fr 1fr}
+.ed-opening-fields:has(label:last-child[hidden]){grid-template-columns:1.1fr 1fr 1fr 1.5fr}
+#editorPanel label{display:grid;min-width:0;align-items:end;gap:3px;font-size:.86rem;color:#284939;line-height:1.2}
+#editorPanel label input,#editorPanel label select{font-weight:500}
+#wallCoords summary{background:transparent;border-color:transparent;color:#365a4d;padding-inline:6px}
+#wallCoords:not([open]) .ed-coords,#wallCoords summary::-webkit-details-marker{display:none}
+#wallCoords summary::after{content:'';width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 3px 4px 3px}
+#wallCoords[open] summary::after{transform:rotate(225deg);margin-block:4px 0}
+#wallFields:has(#wallCoords[open]){grid-template-columns:minmax(0,1fr) auto}
+#wallCoords[open]{grid-area:2/1/3/-1}
+#wallCoords[open] summary{min-height:44px}
+.ed-commands{justify-self:end}
+@media(prefers-reduced-motion:reduce){#editAdd svg{transition:none}}
+
+@container editor (max-width:790px){
+  #openingFields{grid-template-columns:minmax(0,1fr)}
+}
+@container editor (max-width:710px){
+  #editorPanel #editReset{padding:0;width:44px}
+  #editReset span{display:none}
+}
+@container editor (max-width:610px){
+  #editorPanel #editView{display:none}
+  .ed-toolbar{grid-template-columns:1fr auto auto auto}
+  #wallFields,#wallFields:has(#wallCoords[open]){grid-template-columns:auto minmax(0,1fr);column-gap:4px}
+  .ed-dimensions{max-width:none;grid-column:1/-1}
+  #wallFields:has(#wallCoords[open]) .ed-dimensions{display:none}
+  #wallCoords[open]{grid-area:1/1/2/-1}
+  #wallCoords[open]+.ed-commands{grid-area:1/1/2/-1;align-self:start;z-index:1}
+  #wallCoords summary{padding-inline:3px}
+  #editorPanel button{padding-inline:9px}
+  .ed-opening-fields,.ed-opening-fields:has(label:last-child[hidden]){grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ed-opening-fields label:nth-child(4){grid-column:span 2}
+  .ed-opening-fields label:nth-child(4):nth-last-child(2):has(+label[hidden]){grid-column:1/-1}
+  #openingFields .ed-commands{display:grid;width:100%;grid-template-columns:1fr 1fr 1.3fr}
+  .ed-note{font-size:.75rem}
+}
+@container editor (max-width:430px){
+  .ed-frame{gap:6px}
+  #editorPanel :is(input,select){padding-inline:5px}
+  #editorPanel label{font-size:.82rem}
+  #editorPanel button,#wallCoords summary{font-size:.88rem}
+  .ed-coords{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #editorPanel #addMenu button{padding-inline:4px}
+  #editorPanel :is(#editAdd,#editRuler){padding-inline:6px;gap:3px}
+  .ed-history,.ed-commands,.ed-toolbar,#addMenu{column-gap:4px}
+  #wallFields,#openingFields{gap:5px;padding-bottom:6px}
+  .ed-frame:has(:is(#wallFields,#openingFields,#addMenu):not([hidden])) .ed-note{display:none}
+}
+@container editor (max-width:394px){
+  #editorPanel:not([data-tool=measure]) .ed-toolbar:has(#editCancel:not([hidden])) #editRuler span{display:none}
+}
+@container editor (max-width:344px){
+  #editorPanel:not([data-tool=measure]) .ed-toolbar:has(:is(#editCancel:not([hidden]),#editReset:enabled)) #editAdd span{display:none}
+}
+@container editor (max-width:302px){
+  #editorPanel #editAdd span{display:none}
+  #wallCoords summary{padding-inline:0}
+  #wallFields .ed-commands{justify-self:end}
+  #wallCoords summary{font-size:.8rem}
+  #editorPanel button{padding-inline:5px;font-size:.84rem}
+  #editorPanel #editAdd svg{width:20px}
+}
+@container editor (max-width:285px){
+  #editorPanel .ed-toolbar button{min-width:40px;padding-inline:0}
+  #editorPanel .ed-toolbar :is(#editUndo,#editRedo,#editReset,#editCancel){width:40px}
+}
+@media(max-width:820px),(pointer:coarse) and (max-width:1100px){
+  body[data-tour-mode=edit] #editorPanel{
+    padding:8px max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+    border-top:1px solid #c9d3c7
   }
-  #editorPanel.edit-compact button {font-size:.88rem}
-  .edit-mobile .ed-grid {gap:5px}
-  .edit-mobile .ed-grid label {font-size:.82rem;gap:1px}
-  .edit-mobile .ed-head {margin-top:-3px}
+  #editorPanel #editView{display:none}
+  #editStatus{font-size:.875rem}
 }
-@media (max-height:390px) and (orientation:landscape) {
-  .edit-mobile [data-sheet="holes"] {grid-template-columns:repeat(6,minmax(0,1fr))}
-  .edit-mobile [data-sheet="holes"] label {grid-column:span 2}
-  .edit-mobile [data-sheet="holes"] button {grid-column:span 3}
-  .edit-mobile [data-slot="removeOpening"] button#removeOpening {grid-column:1/4}
-  #editorPanel.edit-compact :is(input,select) {padding-inline:3px}
+@media(max-width:360px){
+  body[data-tour-mode=edit] #editorPanel{padding-inline:7px}
+}
+/* Phone: move the floor switch off the drawing and into the existing edit bar. */
+@media(max-width:820px) and (min-height:501px),(pointer:coarse) and (max-width:1100px) and (min-height:501px),(max-width:559px){
+  body[data-tour-mode=edit] .layout-switch{min-height:56px}
+  body[data-tour-mode=edit] .scene{overflow:visible}
+  body[data-tour-mode=edit] .stage-top{top:-54px;justify-content:center;padding-right:30px}
+  body[data-tour-mode=edit] #concept{display:none}
+  body[data-tour-mode=edit] #map{padding:9px}
+}
+@media(max-height:500px) and (orientation:landscape) and (min-width:560px) and (pointer:coarse) and (max-width:1100px){
+  body[data-tour-mode=edit] .shell{grid-template-rows:minmax(0,1fr)}
+  body[data-tour-mode=edit] .top{position:absolute;inset:0 auto auto 50%;transform:translateX(-50%);z-index:2;display:block;padding:2px;background:none;border:0}
+  body[data-tour-mode=edit] .identity{display:none}
+  body[data-tour-mode=edit] .layout-switch{min-height:56px}
+  body[data-tour-mode=edit] .ed-frame{gap:4px}
+  body[data-tour-mode=edit] #editStatus{font-size:.82rem}
+  body[data-tour-mode=edit] #map{padding-top:62px}
+  body[data-tour-mode=edit] .stage{grid-template-columns:minmax(0,1fr) min(49%,330px)}
+  body[data-tour-mode=edit] #editorPanel{
+    max-height:100%;padding:6px max(7px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) 7px;
+    border:0;border-left:1px solid #c9d3c7;align-content:center;
+  }
+}
+#editorPanel[data-menu="open"] :is(#wallFields,#openingFields){display:none}
+@media(max-height:345px) and (orientation:landscape) and (min-width:560px) and (pointer:coarse) and (max-width:1100px){
+  body[data-tour-mode=edit] #editorPanel{padding-block:4px max(4px,env(safe-area-inset-bottom))}
+  #editorPanel label{gap:2px}
+  .ed-coords,.ed-opening-fields{row-gap:4px}
+  .ed-coords{margin-top:4px}
+  #wallFields,#openingFields{padding-bottom:4px}
 }

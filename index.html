@@ -3,9 +3,16 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172b25"><meta name="robots" content="noindex, nofollow">
 <meta name="description" content="Виртуальный показ помещения на Фабричной, 20 в Шадринске: 316,6 м², два уровня, отдельный вход.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Фабричная, 20 · 3D-тур по двум этажам">
+<meta property="og:description" content="Шадринск, 316,6 м². Осмотрите помещение, оцените вариант отделки и попробуйте свою планировку.">
+<meta property="og:image" content="https://fabrichnaya-20-tour-v4.rockydell5.chatgpt.site/tour-preview.jpg">
+<meta property="og:image:alt" content="3D-визуализация комнаты у балкона. Отделка показана как вариант.">
+<meta name="twitter:card" content="summary_large_image">
 <title>Фабричная, 20 | Виртуальный показ</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23172b25'/%3E%3Cpath d='M9 22V10h14v12m-7-12v12m-7-6h14' stroke='%23e4cfa7' stroke-width='1.5' fill='none'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./tour.css?v=4.7"><link rel="stylesheet" href="./mobile-editor.css?v=4.7"><script type="module" src="./tour.js?v=4.7"></script>
+<link rel="stylesheet" href="./tour.css?v=4.10"><link rel="stylesheet" href="./mobile-editor.css?v=4.10"><script type="module" src="./tour.js?v=4.10"></script>
 </head><body data-tour-mode="plan">
 <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
 <symbol id="mark" viewBox="0 0 24 24"><path d="M4 20V4h16v16h-5V10H4m8-6v6"/></symbol>
@@ -26,22 +33,31 @@
 <div class="editorial">
 <p class="type">Нежилое помещение в продаже</p>
 <h1 id="headline">Два уровня.<br>Отдельный вход.</h1>
-<p class="lede">Оцените планировку: как связаны этажи, где больше света и что может дать новая отделка.</p>
+<p class="lede">Сравните планы этажей и пройдите по комнатам в 3D.</p>
 <div class="stat"><strong>316,6</strong><span>м²</span></div>
 <p class="address">Курганская область, Шадринск<br>ул. Фабричная, 20</p>
 <div class="action"><a id="visitBtn" class="visit" href="tel:+79129789211">Позвонить по объекту</a><p class="contact-number">+7 (912) 978-92-11</p></div>
 </div>
-<p class="caption"><b>О туре</b><span>3D-тур для ознакомления с планировкой. План схематичный.</span></p>
+<p class="caption"><b>О туре</b><span class="plan-copy">3D-тур для ознакомления с планировкой. План схематичный.</span><span class="walk-copy">Отделка в 3D: вариант ремонта, не текущее состояние.</span></p>
 </section>
 <section class="stage" aria-label="Виртуальная прогулка и план">
-<div class="layout-switch"><button type="button" id="editBtn">Изменить планировку</button><button type="button" id="layoutBtn" hidden>Исходная планировка</button></div>
+<div class="layout-switch"><button type="button" id="editBtn" hidden>Изменить планировку</button><button type="button" id="layoutBtn" hidden>Исходная планировка</button></div>
 <div class="scene" id="scene">
 <canvas id="walk" hidden tabindex="0" aria-label="3D-прогулка. Стрелки или WASD для движения, перетаскивание для обзора"></canvas>
 <svg id="map" aria-label="Интерактивная схема этажа" xmlns="http://www.w3.org/2000/svg"></svg>
-<p id="loading" class="state" role="status" hidden></p>
-<noscript><p class="state">Для интерактивного показа включите JavaScript.</p></noscript>
+<div class="tour-status">
+  <p id="loading" class="state" role="status" aria-atomic="true" hidden></p>
+  <button id="walkRetry" type="button" hidden>Повторить 3D</button>
+  <details id="fallbackMedia" open>
+    <summary>Просмотр без 3D</summary>
+    <noscript><p>Для прогулки по модели нужен JavaScript. Планы и видео доступны и без него.</p></noscript>
+    <a href="./fallback.html">Планы и видео · 14 с</a>
+  </details>
+</div>
 <div class="stage-top">
 <div id="floors" class="floors" aria-label="Выбрать этаж"><button type="button" data-floor="1" aria-pressed="true">1 этаж</button><button type="button" data-floor="2" aria-pressed="false">2 этаж</button></div>
+<button type="button" id="guideNext" class="guide-next" hidden>К лестнице</button>
+<span class="map-cue">Коснитесь комнаты для 3D</span>
 <span id="concept" class="concept">Схема этажа</span>
 </div>
 <button id="resetBtn" class="reset" hidden type="button" title="К началу этажа" aria-label="К началу этажа"><svg aria-hidden="true"><use href="#reset"/></svg></button>
@@ -50,56 +66,71 @@
 <div class="stick-group"><div id="lookStick" class="stick" role="group" aria-label="Управление взглядом"><span class="stick-knob"><svg aria-hidden="true"><use href="#eye"/></svg></span></div><span class="stick-label" aria-hidden="true">Взгляд</span></div>
 </div>
 </div>
-<div class="stage-foot"><span id="placeLabel">1 этаж · План</span><span id="hint" class="hint">Выберите помещение на плане или откройте 3D-прогулку</span><a id="quickVisit" class="quick-visit" href="tel:+79129789211" aria-label="Позвонить по объекту">Позвонить</a><span class="mobile-fact">316,6 м² · Отдельный вход</span><small class="mobile-caption">3D-тур для ознакомления с планировкой. План схематичный.</small></div>
+<div class="stage-foot"><span id="placeLabel">1 этаж · План</span><span id="hint" class="hint">Выберите помещение на плане или откройте 3D-прогулку</span><a id="quickVisit" class="quick-visit" href="tel:+79129789211" aria-label="Позвонить по объекту">Позвонить</a><span class="mobile-fact">316,6 м² · Отдельный вход</span><small class="mobile-caption"><span class="plan-copy">3D-тур для ознакомления с планировкой. План схематичный.</span><span class="walk-copy"><span class="draft-copy">Мой вариант. </span>Отделка в 3D: вариант ремонта, не текущее состояние.</span></small></div>
 <section id="editorPanel" class="layout-editor" aria-label="Редактор планировки" hidden>
-  <div class="edit-header">
-    <strong>Мой вариант</strong>
-    <div class="edit-actions">
-      <button type="button" id="editUndo">Отменить</button>
-      <button type="button" id="editRedo">Повторить</button>
+  <div class="ed-frame">
+    <div class="ed-message">
+      <p id="editStatus" role="status" aria-atomic="true">Нажмите на стену, дверь, окно или проём.</p>
+      <button type="button" id="editFit" hidden aria-label="Показать весь план" title="Показать весь план">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg>
+      </button>
+    </div>
+    <div id="wallFields" role="group" aria-label="Стена" hidden>
+      <div class="ed-dimensions">
+        <label>Длина, м<input id="wallLength" type="number" step=".001" min=".2" inputmode="decimal"></label>
+        <label>Толщина, м<input id="wallT" type="number" step=".001" min=".03" max="1.3" inputmode="decimal"></label>
+      </div>
+      <details id="wallCoords">
+        <summary>Координаты</summary>
+        <div class="ed-coords">
+          <label>Начало X, м<input id="wallAX" type="number" step=".001"></label>
+          <label>Начало Y, м<input id="wallAZ" type="number" step=".001"></label>
+          <label>Конец X, м<input id="wallBX" type="number" step=".001"></label>
+          <label>Конец Y, м<input id="wallBZ" type="number" step=".001"></label>
+        </div>
+      </details>
+      <div class="ed-commands">
+        <button type="button" id="removeWall" class="edit-delete" aria-label="Убрать стену">Убрать</button>
+        <button type="button" id="applyWall" class="ed-primary" aria-label="Применить размеры стены">Применить</button>
+      </div>
+    </div>
+    <div id="openingFields" role="group" aria-label="Дверь, окно или проём" hidden>
+      <div class="ed-opening-fields">
+        <label>Тип<select id="openType"><option value="door">Дверь</option><option value="window">Окно</option><option value="opening">Проём</option></select></label>
+        <label>Ширина, м<input id="openW" type="number" step=".001" min=".1" inputmode="decimal"></label>
+        <label>Высота, м<input id="openH" type="number" step=".001" min=".1" inputmode="decimal"></label>
+        <label>От начала стены, м<input id="openOffset" type="number" step=".001" min="0" inputmode="decimal"></label>
+        <label hidden>От пола, м<input id="openBottom" type="number" step=".001" min="0" inputmode="decimal"></label>
+      </div>
+      <div class="ed-commands">
+        <button type="button" id="selectWall">К стене</button>
+        <button type="button" id="removeOpening" class="edit-delete" aria-label="Убрать элемент">Убрать</button>
+        <button type="button" id="applyOpening" class="ed-primary" aria-label="Применить размеры элемента">Применить</button>
+      </div>
+    </div>
+    <div class="ed-toolbar">
+      <button type="button" id="editAdd" aria-label="Добавить" aria-expanded="false" aria-controls="addMenu">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg><span>Добавить</span>
+      </button>
+      <button type="button" id="editRuler" aria-label="Линейка" title="Измерить расстояние на плане" aria-pressed="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><g transform="rotate(-45 12 12)"><rect x="1" y="7.5" width="22" height="9" rx="1.5"/><path d="M5 7.5v3m3.5-3v5m3.5-5v3m3.5-3v5m3.5-5v3"/></g></svg><span>Линейка</span>
+      </button>
+      <div id="addMenu" role="group" aria-label="Что добавить" hidden>
+        <button type="button" data-edit-tool="draw" aria-pressed="false">Стена</button>
+        <button type="button" data-edit-tool="door" aria-pressed="false">Дверь</button>
+        <button type="button" data-edit-tool="window" aria-pressed="false">Окно</button>
+        <button type="button" data-edit-tool="opening" aria-pressed="false">Проём</button>
+      </div>
+      <button type="button" id="editCancel" hidden aria-label="Снять выделение" title="Снять выделение"><svg aria-hidden="true"><use href="#close"/></svg></button>
+      <div class="ed-history" role="group" aria-label="История правок">
+        <button type="button" id="editUndo" aria-label="Отменить действие" title="Отменить действие"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M3 11h10c5 0 7 3 7 8"/></svg></button>
+        <button type="button" id="editRedo" aria-label="Повторить действие" title="Повторить действие"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5 6 6-6 6m6-6H11c-5 0-7 3-7 8"/></svg></button>
+        <button type="button" id="editReset" aria-label="Сбросить этаж" title="Сбросить этаж"><svg aria-hidden="true"><use href="#reset"/></svg><span>Сбросить этаж</span></button>
+      </div>
       <button type="button" id="editView">Смотреть в 3D</button>
     </div>
-  </div>
-  <div class="edit-actions edit-tools" aria-label="Инструменты">
-    <button type="button" data-edit-tool="pick" aria-pressed="true">Выбрать стену</button>
-    <button type="button" data-edit-tool="draw" aria-pressed="false">+ Стена</button>
-    <label class="sr-only" for="editWall">Выбрать стену по списку</label>
-    <select id="editWall"></select>
-  </div>
-  <p id="editStatus" role="status">Выберите стену на плане.</p>
-  <div id="wallFields" hidden>
-    <div class="edit-fields">
-      <label>Длина, м<input id="wallLength" type="number" step=".01" min=".2"></label>
-      <label>Толщина, м<input id="wallT" type="number" step=".01" min=".03" max="1.3"></label>
-      <button type="button" id="applyWall">Применить к стене</button>
-      <button type="button" id="removeWall" class="edit-delete">Убрать стену</button>
-    </div>
-    <details class="edit-details">
-      <summary>Точные координаты концов стены</summary>
-      <div class="edit-fields">
-        <label>Начало X, м<input id="wallAX" type="number" step=".001"></label>
-        <label>Начало Y, м<input id="wallAZ" type="number" step=".001"></label>
-        <label>Конец X, м<input id="wallBX" type="number" step=".001"></label>
-        <label>Конец Y, м<input id="wallBZ" type="number" step=".001"></label>
-      </div>
-    </details>
-    <details class="edit-details">
-      <summary>Двери, окна и проёмы</summary>
-      <div class="edit-fields">
-        <label>Элемент<select id="editOpening"></select></label>
-        <label>Тип<select id="openType"><option value="door">Дверь</option><option value="window">Окно</option><option value="opening">Проём</option></select></label>
-        <label>От начала стены, м<input id="openOffset" type="number" step=".01" min="0"></label>
-        <label>Ширина, м<input id="openW" type="number" step=".01" min=".1"></label>
-        <label>Высота, м<input id="openH" type="number" step=".01" min=".1"></label>
-        <label>От пола (окно), м<input id="openBottom" type="number" step=".01" min="0"></label>
-        <button type="button" id="applyOpening">Сохранить элемент</button>
-        <button type="button" id="removeOpening" class="edit-delete">Убрать элемент</button>
-      </div>
-    </details>
-  </div>
-  <div class="edit-footer">
-    <small>Эскиз для примерки. Не подтверждает возможность демонтажа. Правки только в этом браузере.</small>
-    <button type="button" id="editReset">Сбросить этаж</button>
+    <small class="ed-note">Эскиз не подтверждает возможность демонтажа. Правки только в этом браузере.</small>
+    <small class="ed-note ed-measure-note">Размеры ориентировочные. Для нового замера снова укажите две точки.</small>
   </div>
 </section>
 </section>

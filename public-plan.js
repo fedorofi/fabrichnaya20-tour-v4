@@ -102,12 +102,12 @@ function drawWall(layer, wall, walls) {
 
 function roomButton(layer, room, rooms, pick) {
   const [x,z] = room.at;
-  const spacious = room.area >= 10 && (room.width ?? 3) >= 2.45 &&
+  const spacious = !room.hideArea && room.area >= 10 && (room.width ?? 3) >= 2.45 &&
     (room.depth ?? 3) >= 2 && !/лестни|коридор/i.test(room.name);
   const nearest = Math.min(...rooms.filter(r=>r!==room).map(r=>Math.hypot(x-r.at[0],z-r.at[1])));
   const radius = cm(Math.min(spacious ? 1.37 : .96, nearest * .49));
   const number = room.label != null ? ' №' + room.label : '';
-  const size = room.area > 0 ? areaLabel(room.area) : '';
+  const size = !room.hideArea && room.area > 0 ? areaLabel(room.area) : '';
   const title = (room.name || 'Помещение') + number + (size ? ', ' + size + ' м²' : '');
   const button = node(layer,'g',{transform:shift(room.at),role:'button',tabindex:0,
     'aria-label':'Посмотреть в 3D: ' + title, cursor:'pointer'});
@@ -116,10 +116,12 @@ function roomButton(layer, room, rooms, pick) {
   const icon = node(button,'g',{'pointer-events':'none',transform:spacious?'translate(0 -23)':'translate(0 0)'});
   const focus = node(icon,'circle',{r:39,fill:pine,'fill-opacity':.14,stroke:pine,
     'stroke-width':3,opacity:0});
-  node(icon,'circle',{r:25,fill:pine,stroke:paper,'stroke-width':6});
-  node(icon,'circle',{r:7,fill:paper});
+  const dot = node(icon,'g');
+  node(dot,'circle',{r:25,fill:pine,stroke:paper,'stroke-width':6});
+  node(dot,'circle',{r:7,fill:paper});
+  let label;
   if (spacious) {
-    const label = node(icon,'text',{x:0,y:103,'text-anchor':'middle','font-size':62,
+    label = node(icon,'text',{x:0,y:103,'text-anchor':'middle','font-size':62,
       'font-weight':600,fill:ink,'letter-spacing':-1.6});
     node(label,'tspan',{},size);
     node(label,'tspan',{'font-size':45,'font-weight':500,dx:10},'м²');
@@ -144,7 +146,9 @@ function roomButton(layer, room, rooms, pick) {
     const hide = !!p && Math.hypot(x-p.x,z-p.z) < .84;
     if (hide!==covered) {
       covered=hide;
-      icon.setAttribute('opacity',hide ? '0' : '1');
+      dot.setAttribute('opacity',hide ? '0' : '1');
+      // Keep the area readable when the current-location arrow replaces a dot.
+      label?.setAttribute('y',!hide?103:p.z>z+.15?-32:133);
       if (hide) button.setAttribute('aria-current','location');
       else button.removeAttribute('aria-current');
     }

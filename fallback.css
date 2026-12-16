@@ -1,0 +1,31 @@
+@font-face{font-family:Jost;src:url('./jost.woff') format('woff');font-weight:400;font-display:swap}
+:root{color-scheme:light;--green:#172b25;--ink:#172a24;--paper:#f0eee6;--warm:#e8c99a;--hair:#d1d0c3;--muted:#3f564a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.5 Jost,'Segoe UI',sans-serif}
+a{color:inherit;text-underline-offset:.2em}
+a:focus-visible,video:focus-visible{outline:2px solid #9a5c1f;outline-offset:3px}
+::selection{background:var(--warm);color:var(--ink)}
+.wrap{width:min(100%,68rem);margin-inline:auto;padding-inline:max(1rem,env(safe-area-inset-left)) max(1rem,env(safe-area-inset-right))}
+.bar{background:var(--green);color:#faf8ef;padding-top:env(safe-area-inset-top)}
+.bar-inner{min-height:4rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:.5rem}
+.brand{font-size:1.04rem;line-height:1.2;text-decoration:none}
+.brand span{display:block;color:#cad3c9;font-size:.81rem;margin-top:.15rem}
+.call,.return,.download a,figcaption a{display:inline-flex;align-items:center;min-height:44px}
+.call{background:var(--warm);color:var(--ink);border-radius:.35rem;padding-inline:.9rem;font-weight:650;text-decoration:none}
+main{padding-block:clamp(1.35rem,5vw,3.8rem) max(2rem,env(safe-area-inset-bottom))}
+h1,h2,p{margin:0}
+h1{font-size:clamp(2rem,5.25vw,4.1rem);line-height:1.09;letter-spacing:-.03em;font-weight:500;max-width:22ch}
+.intro,.route{color:var(--muted)}
+.intro{max-width:57ch;margin-top:.7rem}
+.return{margin-top:.55rem;font-weight:600}
+.video,.plans{margin-top:clamp(1.4rem,4vw,2.7rem);border-top:1px solid var(--hair);padding-top:1rem}
+h2{font-size:clamp(1.22rem,2.4vw,1.66rem);line-height:1.2;letter-spacing:-.015em;font-weight:600}
+.route{margin:.33rem 0 .85rem}
+video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:var(--green);border-radius:.55rem;object-fit:contain}
+.download{font-size:.875rem}
+.plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.15rem;align-items:start}
+figure{margin:0}
+figcaption{display:flex;align-items:center;justify-content:space-between;gap:.45rem;flex-wrap:wrap}
+figcaption a{color:var(--muted);font-size:.875rem}
+figure img{display:block;width:100%;height:auto;border-radius:.45rem}
+@media(max-width:620px){.plans{grid-template-columns:minmax(0,1fr)}}

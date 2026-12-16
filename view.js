@@ -1240,6 +1240,7 @@ function gpuRenderer(canvas) {
 // perspective-correct depth. Useful when WebGL is disabled on the device.
 function softwareRenderer(canvas) {
   const ctx=canvas.getContext('2d',{alpha:false});
+  if(!ctx)throw Error('Canvas 2D недоступен');
   let image,depth,pixels;
   const wood=woodTexture(),mat=finishTexture();
   const tone=Uint8Array.from({length:512},(_,n)=>{const a=Math.max(0,n-233.58);return Math.round(n-a+a/(1+a*12/255));});
@@ -1573,8 +1574,8 @@ function transfer(m,p) {
   return peer;
 }
 
-export function createWalk(canvas) {
-  let renderer=gpuRenderer(canvas)||softwareRenderer(canvas);
+export function createWalk(canvas,{software=false}={}) {
+  let renderer=(!software && gpuRenderer(canvas))||softwareRenderer(canvas);
   let model=null,active=true,disposed=false,frame=0,last=0,drag=null;
   const p={x:0,z:0,yaw:0,pitch:-.085,step:0,zoom:1};
   const keys=new Set(), held=(...names)=>names.some(key=>keys.has(key))?1:0;
@@ -1695,7 +1696,11 @@ export function createWalk(canvas) {
       step(clip(last?(time-last)/1000:1/60,0,.1));
       last=time;announce();invalidate();
     }
-    render();
+    try {render();}
+    catch {
+      setActive(false);
+      canvas.dispatchEvent(new Event('walkerror'));
+    }
   }
   function clearKeys() {
     keys.clear();last=0;drag=null;
@@ -1748,11 +1753,27 @@ export function createWalk(canvas) {
     p.pitch=-.085;
     announce();invalidate();
   }
+  // Both floors are baked together. The public editor replaces walls on
+  // every change; its get() may return a new wrapper around the same walls.
+  // Never reuse a pair if edits affected even the currently hidden floor.
+  function cachedFloor(floor,adjacent) {
+    if(!model || !floor || disposed)return null;
+    const current=model.floor.id===floor.id?model:model.peer;
+    const matches=(a,b)=>a===b || (!!a && !!b &&
+      a.id===b.id && a.walls===b.walls && a.finishes===b.finishes &&
+      a.finishBaseWalls===b.finishBaseWalls && a.areas===b.areas &&
+      a.stairs===b.stairs && a.stairwell===b.stairwell &&
+      a.exteriors===b.exteriors && a.elevation===b.elevation && a.rooms===b.rooms);
+    return current && matches(current.floor,floor) &&
+      matches(current.peer?.floor,adjacent||undefined)?current:null;
+  }
   function setFloor(floor,adjacent=null) {
     if(disposed||!floor)return;
     const same=model?.floor.id===floor.id;
-    model=makeModel(floor,adjacent);
-    if(!same||!teleport(p.x,p.z,p.yaw,p.pitch)) reset();
+    const cached=cachedFloor(floor,adjacent);
+    if(cached===model && cached)return;
+    model=cached||makeModel(floor,adjacent);
+    if(!same||!teleport(p.x,p.z,p.yaw,p.pitch))reset();
   }
   function setActive(value) {
     active=Boolean(value);
@@ -1841,7 +1862,8 @@ export function createWalk(canvas) {
     canvas.style.touchAction=oldTouch;
     renderer.dispose();renderer=null;model=null;
   }
-  return {setFloor,reset,move,look,dispose,getPose,getRoomLabel,refreshFinishes,teleport,arrive,setActive,stopInput:clearKeys,resize:invalidate,
+  return {setFloor,hasFloor:(floor,peer)=>!!cachedFloor(floor,peer),canStand:(x,z)=>!!model&&canStand(model,x,z),
+    reset,move,look,dispose,getPose,getRoomLabel,refreshFinishes,teleport,arrive,setActive,stopInput:clearKeys,resize:invalidate,
     getFinish,setFinish,getRawPose(){return {...p,displayPitch:viewPitch()};},
     // A private canvas shares the active meshes. Drawing and copying are
     // synchronous: WebGL is allowed to discard its buffer after the call.
